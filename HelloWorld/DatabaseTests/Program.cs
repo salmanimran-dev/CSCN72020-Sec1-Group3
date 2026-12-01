@@ -57,6 +57,63 @@ try
     Check("Default thresholds saved", Count(dbPath, "SELECT COUNT(*) FROM Thresholds") == 21);
     Check("Start-up event logged", Count(dbPath, "SELECT COUNT(*) FROM Events WHERE EventType = 'SystemStart'") == 1);
 
+    
+    // Event Log tests
+    bool firstEventSaved = db.LogEvent(
+        "ICU-01", "TEMP-01", "EventLogTest",
+        "First test event", "System");
+
+    bool secondEventSaved = db.LogEvent(
+        null, null, "EventLogTestLatest",
+        "Second test event", "System");
+
+    Check("Event log saves new events",
+        firstEventSaved && secondEventSaved);
+
+    List<EventRecord> recentEvents = db.GetEvents(2);
+
+    Check("Event log returns newest events first",
+        recentEvents.Count == 2 &&
+        recentEvents[0].EventType == "EventLogTestLatest" &&
+        recentEvents[1].EventType == "EventLogTest");
+
+    Check("Event log supports events without room or device IDs",
+        recentEvents.Count == 2 &&
+        recentEvents[0].RoomID == null &&
+        recentEvents[0].DeviceID == null);
+
+    // Command Log tests
+    bool commandSaved = db.LogCommand(
+        "ICU-01", "TEMP-01", "ThresholdChange",
+        "Temperature threshold changed to 30",
+        "Admin", "Success");
+
+    bool failedCommandSaved = db.LogCommand(
+        null, null, "DeviceControl",
+        "Device control request failed",
+        "Operator", "Failed");
+
+    Check("Command log saves new commands",
+        commandSaved && failedCommandSaved);
+
+    List<CommandRecord> recentCommands = db.GetCommands(2);
+
+    Check("Command log returns newest commands first",
+        recentCommands.Count == 2 &&
+        recentCommands[0].CommandType == "DeviceControl" &&
+        recentCommands[1].CommandType == "ThresholdChange");
+
+    Check("Command log stores command results",
+        recentCommands.Count == 2 &&
+        recentCommands[0].Result == "Failed" &&
+        recentCommands[1].Result == "Success");
+
+    Check("Command log supports commands without room or device IDs",
+        recentCommands.Count == 2 &&
+        recentCommands[0].RoomID == null &&
+        recentCommands[0].DeviceID == null);
+
+
     Room icu = rooms[0];
     Room nicu = rooms[1];
     Sensor icuTemp = icu.Sensors.First(s => s.DeviceID == "TEMP-01");
