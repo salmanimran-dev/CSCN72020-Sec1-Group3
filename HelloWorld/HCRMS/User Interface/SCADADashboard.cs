@@ -21,6 +21,10 @@ namespace HCRMS
         // One tile for each sensor in the selected room
         private readonly List<SensorTile> tiles = new List<SensorTile>();
 
+        // Fonts for the Status column on the Alarm History page
+        private Font? acknowledgedFont;
+        private Font? acknowledgeLinkFont;
+
         // Remembers what the alarm history last showed, so it doesn't reload
         // (and jump back to the top) every 2 seconds when nothing changed
         private string lastAlarmsKey = "";
@@ -92,6 +96,9 @@ namespace HCRMS
 
             BuildSensorTiles(room);
             RefreshDashboard(true);
+
+            if (pnlSettings.Visible)
+                ShowThresholds();
         }
 
         private void btnNavDashboard_Click(object? sender, EventArgs e)
@@ -170,7 +177,7 @@ namespace HCRMS
             dgvAlarms.Visible = navButton == btnNavAlarmHistory;
             lblControlsPage.Visible = navButton == btnNavControls;
             lblHistoricalDataPage.Visible = navButton == btnNavHistoricalData;
-            lblSettingsPage.Visible = navButton == btnNavSettings;
+            pnlSettings.Visible = navButton == btnNavSettings;
 
             Button[] navButtons = { btnNavDashboard, btnNavControls, btnNavAlarmHistory, btnNavHistoricalData, btnNavSettings };
             foreach (Button button in navButtons)
@@ -179,6 +186,124 @@ namespace HCRMS
             }
 
             RefreshAlarmHistory(true);
+
+            if (pnlSettings.Visible)
+                ShowThresholds();
+        }
+
+        // =====================================
+        // Alarm History page
+        // =====================================
+
+        // Hides the raw true/false column; the Status column shows it instead, as the last column
+        private void dgvAlarms_DataBindingComplete(object? sender, DataGridViewBindingCompleteEventArgs e)
+        {
+            if (dgvAlarms.Columns.Contains("Acknowledged"))
+                dgvAlarms.Columns["Acknowledged"]!.Visible = false;
+            colAckStatus.DisplayIndex = dgvAlarms.Columns.Count - 1;
+        }
+
+        // Shows a green tick for acknowledged alarms, or a link-style "Acknowledge" for the rest
+        private void dgvAlarms_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
+        {
+            if (e.ColumnIndex != colAckStatus.Index || e.RowIndex < 0)
+                return;
+            if (dgvAlarms.Rows[e.RowIndex].DataBoundItem is not AlarmRecord alarm)
+                return;
+
+            if (alarm.Acknowledged)
+            {
+                e.Value = "✓ Acknowledged";
+                e.CellStyle!.ForeColor = Color.FromArgb(46, 125, 50);
+                acknowledgedFont ??= new Font(dgvAlarms.Font, FontStyle.Bold);
+                e.CellStyle.Font = acknowledgedFont;
+            }
+            else
+            {
+                e.Value = "Acknowledge";
+                e.CellStyle!.ForeColor = Color.FromArgb(31, 111, 178);
+                acknowledgeLinkFont ??= new Font(dgvAlarms.Font, FontStyle.Underline);
+                e.CellStyle.Font = acknowledgeLinkFont;
+            }
+            e.CellStyle.SelectionForeColor = e.CellStyle.ForeColor;
+            e.FormattingApplied = true;
+        }
+
+        // Clicking "Acknowledge" acknowledges that alarm, even one from an earlier run (FR-07)
+        private void dgvAlarms_CellClick(object? sender, DataGridViewCellEventArgs e)
+        {
+            if (e.ColumnIndex != colAckStatus.Index || e.RowIndex < 0)
+                return;
+            if (dgvAlarms.Rows[e.RowIndex].DataBoundItem is not AlarmRecord alarm || alarm.Acknowledged)
+                return;
+
+            monitor.Acknowledge(alarm);
+            RefreshDashboard(true);
+        }
+
+        // =====================================
+        // Settings page
+        // =====================================
+
+        // Lists the selected room's sensors with their current limits
+        private void ShowThresholds()
+        {
+            Room room = SelectedRoom;
+            lblSettingsTitle.Text = $"Alarm thresholds – {room.RoomID}";
+
+            dgvThresholds.Rows.Clear();
+            foreach (Sensor sensor in room.Sensors)
+            {
+                int row = dgvThresholds.Rows.Add(SensorNames.For(sensor), sensor.Unit,
+                                                 sensor.WarningLimit.ToString("0.##"),
+                                                 sensor.CriticalLimit.ToString("0.##"));
+                dgvThresholds.Rows[row].Tag = sensor;
+            }
+            lblSettingsMessage.Text = "";
+        }
+
+        // Checks every row first and saves nothing if any limit is invalid (FR-09)
+        private void btnSaveThresholds_Click(object? sender, EventArgs e)
+        {
+            dgvThresholds.EndEdit();
+            Room room = SelectedRoom;
+            List<(Sensor Sensor, double Warning, double Critical)> changes = new List<(Sensor, double, double)>();
+
+            foreach (DataGridViewRow row in dgvThresholds.Rows)
+            {
+                if (row.Tag is not Sensor sensor)
+                    continue;
+
+                string name = SensorNames.For(sensor);
+                if (!double.TryParse(Convert.ToString(row.Cells[colThrWarning.Index].Value), out double warning) ||
+                    !double.TryParse(Convert.ToString(row.Cells[colThrCritical.Index].Value), out double critical))
+                {
+                    ShowSettingsMessage($"Not saved. {name}: enter the limits as numbers.", false);
+                    return;
+                }
+
+                string? error = ScadaMonitor.ValidateThreshold(sensor, warning, critical);
+                if (error != null)
+                {
+                    ShowSettingsMessage($"Not saved. {error}", false);
+                    return;
+                }
+                changes.Add((sensor, warning, critical));
+            }
+
+            foreach (var change in changes)
+            {
+                if (change.Sensor.WarningLimit != change.Warning || change.Sensor.CriticalLimit != change.Critical)
+                    monitor.SetThreshold(room, change.Sensor, change.Warning, change.Critical);
+            }
+
+            ShowSettingsMessage($"Saved. New readings in {room.RoomID} now use these limits.", true);
+        }
+
+        private void ShowSettingsMessage(string text, bool success)
+        {
+            lblSettingsMessage.ForeColor = success ? Color.FromArgb(46, 125, 50) : Color.DarkRed;
+            lblSettingsMessage.Text = text;
         }
 
         // Creates one tile for each sensor in the room

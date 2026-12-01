@@ -34,7 +34,7 @@ namespace HCRMS.Core
             this.database = database;
         }
 
-        // Saves the rooms, sensors and default thresholds, then logs start-up
+        // Saves the rooms and sensors, then loads each sensor's saved limits and logs start-up
         public void Start()
         {
             database.Initialize();
@@ -46,6 +46,14 @@ namespace HCRMS.Core
                 {
                     database.SaveDevice(room.RoomID, sensor, SensorNames.For(sensor));
                     database.SaveDefaultThreshold(room.RoomID, sensor);
+
+                    // Limits changed on the Settings page are kept between runs
+                    var saved = database.GetThreshold(room.RoomID, sensor.DeviceID);
+                    if (saved != null)
+                    {
+                        sensor.WarningLimit = saved.Value.Warning;
+                        sensor.CriticalLimit = saved.Value.Critical;
+                    }
                 }
             }
 
@@ -128,6 +136,73 @@ namespace HCRMS.Core
                               "HMI user");
 
             activeAlerts.Remove(alert);
+        }
+
+        // Acknowledges a saved alarm from the Alarm History page, including alarms from earlier runs (FR-07)
+        public void Acknowledge(AlarmRecord alarm)
+        {
+            if (alarm.Acknowledged)
+                return;
+
+            // If the alarm is still in the active list, acknowledge it there too
+            SensorAlert? active = activeAlerts.Find(a => a.AlarmID == alarm.AlarmID);
+            if (active != null)
+            {
+                Acknowledge(active);
+                return;
+            }
+
+            database.AcknowledgeAlarm(alarm.AlarmID, DateTime.Now);
+            database.LogEvent(alarm.RoomID, alarm.DeviceID, "AlarmAcknowledged",
+                              $"{alarm.Level} alarm #{alarm.AlarmID} acknowledged from Alarm History.",
+                              "HMI user");
+        }
+
+        // =====================================
+        // Thresholds (Settings page)
+        // =====================================
+
+        // The values each sensor can physically report: (lowest, highest)
+        public static (double Min, double Max) PhysicalRange(Sensor sensor)
+        {
+            return sensor switch
+            {
+                TemperatureSensor => (0, 50),
+                HumiditySensor => (0, 100),
+                OxygenSensor => (0, 100),
+                AirQualitySensor => (0, 500),
+                PressureSensor => (0, 100),
+                SmokeSensor => (0, 1000),
+                PowerSensor => (210, 300), // below 210 V is already a fixed low-voltage warning
+                _ => (0, double.MaxValue)
+            };
+        }
+
+        // Returns why the limits are invalid, or null if they are fine (FR-09)
+        public static string? ValidateThreshold(Sensor sensor, double warningLimit, double criticalLimit)
+        {
+            (double min, double max) = PhysicalRange(sensor);
+            string name = SensorNames.For(sensor);
+
+            if (warningLimit <= min || warningLimit > max)
+                return $"{name}: the warning limit must be above {min} and at most {max} {sensor.Unit}.";
+            if (criticalLimit <= min || criticalLimit > max)
+                return $"{name}: the critical limit must be above {min} and at most {max} {sensor.Unit}.";
+            if (warningLimit >= criticalLimit)
+                return $"{name}: the warning limit must be lower than the critical limit.";
+            return null;
+        }
+
+        // Applies new limits straight away, saves them and logs the change (FR-08)
+        public void SetThreshold(Room room, Sensor sensor, double warningLimit, double criticalLimit)
+        {
+            sensor.WarningLimit = warningLimit;
+            sensor.CriticalLimit = criticalLimit;
+
+            database.SaveThreshold(room.RoomID, sensor.DeviceID, warningLimit, criticalLimit);
+            database.LogEvent(room.RoomID, sensor.DeviceID, "ThresholdChanged",
+                              $"{SensorNames.For(sensor)} limits set to warning {warningLimit:0.##} and critical {criticalLimit:0.##} {sensor.Unit}.",
+                              "HMI user");
         }
 
         // Logs shut-down and saves anything still waiting in memory

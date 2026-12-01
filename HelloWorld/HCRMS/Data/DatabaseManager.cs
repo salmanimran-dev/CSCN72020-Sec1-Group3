@@ -113,6 +113,31 @@ namespace HCRMS.Data
                 ("$crit", sensor.CriticalLimit), ("$at", Format(DateTime.Now))));
         }
 
+        // Saves limits changed on the Settings page (FR-08)
+        public bool SaveThreshold(string roomId, string deviceId, double warningLimit, double criticalLimit)
+        {
+            return Write(new WriteOperation(
+                @"INSERT INTO Thresholds (RoomID, DeviceID, WarningLimit, CriticalLimit, UpdatedAt)
+                  VALUES ($room, $device, $warn, $crit, $at)
+                  ON CONFLICT(RoomID, DeviceID) DO UPDATE
+                  SET WarningLimit = excluded.WarningLimit,
+                      CriticalLimit = excluded.CriticalLimit,
+                      UpdatedAt = excluded.UpdatedAt;",
+                ("$room", roomId), ("$device", deviceId), ("$warn", warningLimit),
+                ("$crit", criticalLimit), ("$at", Format(DateTime.Now))));
+        }
+
+        // Returns the saved limits for one sensor, or null if there are none
+        public (double Warning, double Critical)? GetThreshold(string roomId, string deviceId)
+        {
+            List<(double, double)> rows = Query(
+                @"SELECT WarningLimit, CriticalLimit FROM Thresholds
+                  WHERE RoomID = $room AND DeviceID = $device;",
+                r => (r.GetDouble(0), r.GetDouble(1)),
+                ("$room", roomId), ("$device", deviceId));
+            return rows.Count > 0 ? rows[0] : null;
+        }
+
         // =====================================
         // Readings (FR-17)
         // =====================================

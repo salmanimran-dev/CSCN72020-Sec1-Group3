@@ -124,6 +124,34 @@ try
     // US-2: alarm history only shows the selected room
     Check("Alarm history filtered by room", db.GetAlarms("NICU-01", 100).Count == 0);
 
+    // FR-07: acknowledging a saved alarm from the Alarm History page
+    SensorAlert warningAlert = raised[0];
+    AlarmRecord warningRow = db.GetAlarms("ICU-01", 100).First(a => a.AlarmID == warningAlert.AlarmID);
+    int activeBeforeHistory = monitor.ActiveAlerts.Count;
+    monitor.Acknowledge(warningRow);
+    Check("History acknowledge also clears the active alert", monitor.ActiveAlerts.Count == activeBeforeHistory - 1);
+    Check("History acknowledge is saved",
+        db.GetAlarms("ICU-01", 100).First(a => a.AlarmID == warningAlert.AlarmID).Acknowledged);
+
+    long? oldAlarmId = db.LogAlarm(DateTime.Now.AddDays(-1), "OR-01", "SMOKE-01", 30.0, "Critical");
+    monitor.Acknowledge(db.GetAlarms("OR-01", 100).First(a => a.AlarmID == oldAlarmId));
+    Check("Alarm from an earlier run can be acknowledged",
+        db.GetAlarms("OR-01", 100).First(a => a.AlarmID == oldAlarmId).Acknowledged);
+
+    // FR-08 / FR-09: thresholds can be changed, are checked, and are kept between runs
+    Sensor icuSmoke = icu.Sensors.First(s => s.DeviceID == "SMOKE-01");
+    Check("Warning limit above critical is rejected", ScadaMonitor.ValidateThreshold(icuSmoke, 30, 20) != null);
+    Check("Limit outside the sensor's range is rejected", ScadaMonitor.ValidateThreshold(icuTemp, 25, 80) != null);
+    Check("Valid limits are accepted", ScadaMonitor.ValidateThreshold(icuSmoke, 8, 20) == null);
+    monitor.SetThreshold(icu, icuSmoke, 8, 20);
+    Check("New limits apply straight away", icuSmoke.WarningLimit == 8 && icuSmoke.CriticalLimit == 20);
+    List<Room> restarted = RoomFactory.CreateDefaultRooms();
+    new ScadaMonitor(restarted, new ScriptedSource(), db).Start();
+    Sensor restartedSmoke = restarted[0].Sensors.First(s => s.DeviceID == "SMOKE-01");
+    Check("Saved limits are loaded on the next start", restartedSmoke.WarningLimit == 8 && restartedSmoke.CriticalLimit == 20);
+    Check("Other rooms keep their own limits",
+        restarted[1].Sensors.First(s => s.DeviceID == "SMOKE-01").WarningLimit == 10);
+
     // NFR-04: while the database is locked, records wait in memory and are saved later
     long eventsBefore = Count(dbPath, "SELECT COUNT(*) FROM Events");
     using (SqliteConnection locker = new SqliteConnection($"Data Source={dbPath};Pooling=False"))

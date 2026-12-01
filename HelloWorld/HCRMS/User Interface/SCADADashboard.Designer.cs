@@ -57,7 +57,19 @@ namespace HCRMS
             dgvAlarms = new DataGridView();
             lblControlsPage = new Label();
             lblHistoricalDataPage = new Label();
-            lblSettingsPage = new Label();
+            colAckStatus = new DataGridViewTextBoxColumn();
+            pnlSettings = new Panel();
+            tlpSettings = new TableLayoutPanel();
+            lblSettingsTitle = new Label();
+            lblSettingsNote = new Label();
+            dgvThresholds = new DataGridView();
+            colThrSensor = new DataGridViewTextBoxColumn();
+            colThrUnit = new DataGridViewTextBoxColumn();
+            colThrWarning = new DataGridViewTextBoxColumn();
+            colThrCritical = new DataGridViewTextBoxColumn();
+            flpSettingsButtons = new FlowLayoutPanel();
+            btnSaveThresholds = new Button();
+            lblSettingsMessage = new Label();
             statusStrip = new StatusStrip();
             lblDatabase = new ToolStripStatusLabel();
             tmrPoll = new System.Windows.Forms.Timer(components);
@@ -70,6 +82,10 @@ namespace HCRMS
             grpAlerts.SuspendLayout();
             tlpAlerts.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)dgvAlarms).BeginInit();
+            pnlSettings.SuspendLayout();
+            tlpSettings.SuspendLayout();
+            ((System.ComponentModel.ISupportInitialize)dgvThresholds).BeginInit();
+            flpSettingsButtons.SuspendLayout();
             statusStrip.SuspendLayout();
             SuspendLayout();
             //
@@ -263,7 +279,7 @@ namespace HCRMS
             pnlPages.Controls.Add(dgvAlarms);
             pnlPages.Controls.Add(lblControlsPage);
             pnlPages.Controls.Add(lblHistoricalDataPage);
-            pnlPages.Controls.Add(lblSettingsPage);
+            pnlPages.Controls.Add(pnlSettings);
             pnlPages.Dock = DockStyle.Fill;
             pnlPages.Name = "pnlPages";
             pnlPages.TabIndex = 2;
@@ -381,12 +397,23 @@ namespace HCRMS
             dgvAlarms.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             dgvAlarms.BackgroundColor = Color.White;
             dgvAlarms.BorderStyle = BorderStyle.None;
+            dgvAlarms.Columns.AddRange(new DataGridViewColumn[] { colAckStatus });
             dgvAlarms.Dock = DockStyle.Fill;
             dgvAlarms.Name = "dgvAlarms";
             dgvAlarms.ReadOnly = true;
             dgvAlarms.RowHeadersVisible = false;
             dgvAlarms.TabIndex = 1;
             dgvAlarms.Visible = false;
+            dgvAlarms.CellClick += dgvAlarms_CellClick;
+            dgvAlarms.CellFormatting += dgvAlarms_CellFormatting;
+            dgvAlarms.DataBindingComplete += dgvAlarms_DataBindingComplete;
+            // 
+            // colAckStatus
+            // Shows "✓ Acknowledged", or "Acknowledge" to click (FR-07)
+            // 
+            colAckStatus.HeaderText = "Status";
+            colAckStatus.Name = "colAckStatus";
+            colAckStatus.ReadOnly = true;
             // 
             // lblControlsPage
             // 
@@ -412,17 +439,112 @@ namespace HCRMS
             lblHistoricalDataPage.Text = "Historical Data\n\nLive and historical graphs of each sensor's readings will appear here.\n\nComing in P19 – Dashboard improvements and visualization.";
             lblHistoricalDataPage.Visible = false;
             // 
-            // lblSettingsPage
+            // pnlSettings
+            // Settings page: warning and critical limits for the selected room (FR-08)
             // 
-            lblSettingsPage.BackColor = Color.White;
-            lblSettingsPage.Dock = DockStyle.Fill;
-            lblSettingsPage.Font = new Font("Segoe UI", 12F, FontStyle.Regular, GraphicsUnit.Point, 0);
-            lblSettingsPage.ForeColor = Color.FromArgb(18, 38, 63);
-            lblSettingsPage.Name = "lblSettingsPage";
-            lblSettingsPage.Padding = new Padding(24);
-            lblSettingsPage.TabIndex = 4;
-            lblSettingsPage.Text = "Settings\n\nThe warning and critical thresholds for each room and sensor will be shown and changed here.\n\nComing with the ThresholdManager (P13).";
-            lblSettingsPage.Visible = false;
+            pnlSettings.BackColor = Color.White;
+            pnlSettings.Controls.Add(tlpSettings);
+            pnlSettings.Dock = DockStyle.Fill;
+            pnlSettings.Name = "pnlSettings";
+            pnlSettings.Padding = new Padding(24);
+            pnlSettings.TabIndex = 4;
+            pnlSettings.Visible = false;
+            // 
+            // tlpSettings
+            // 
+            tlpSettings.ColumnCount = 1;
+            tlpSettings.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            tlpSettings.Controls.Add(lblSettingsTitle, 0, 0);
+            tlpSettings.Controls.Add(lblSettingsNote, 0, 1);
+            tlpSettings.Controls.Add(dgvThresholds, 0, 2);
+            tlpSettings.Controls.Add(flpSettingsButtons, 0, 3);
+            tlpSettings.Dock = DockStyle.Fill;
+            tlpSettings.Name = "tlpSettings";
+            tlpSettings.RowCount = 4;
+            tlpSettings.RowStyles.Add(new RowStyle());
+            tlpSettings.RowStyles.Add(new RowStyle());
+            tlpSettings.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            tlpSettings.RowStyles.Add(new RowStyle());
+            tlpSettings.TabIndex = 0;
+            // 
+            // lblSettingsTitle
+            // 
+            lblSettingsTitle.AutoSize = true;
+            lblSettingsTitle.Font = new Font("Segoe UI", 13.8F, FontStyle.Bold, GraphicsUnit.Point, 0);
+            lblSettingsTitle.ForeColor = Color.FromArgb(18, 38, 63);
+            lblSettingsTitle.Name = "lblSettingsTitle";
+            lblSettingsTitle.TabIndex = 0;
+            lblSettingsTitle.Text = "Alarm thresholds";
+            // 
+            // lblSettingsNote
+            // 
+            lblSettingsNote.AutoSize = true;
+            lblSettingsNote.ForeColor = Color.FromArgb(97, 97, 97);
+            lblSettingsNote.Margin = new Padding(3, 4, 3, 12);
+            lblSettingsNote.Name = "lblSettingsNote";
+            lblSettingsNote.TabIndex = 1;
+            lblSettingsNote.Text = "A reading at or above the warning limit shows WARNING; at or above the critical limit it shows CRITICAL. Edit the limits for this room, then click Save.";
+            // 
+            // dgvThresholds
+            // 
+            dgvThresholds.AllowUserToAddRows = false;
+            dgvThresholds.AllowUserToDeleteRows = false;
+            dgvThresholds.AllowUserToResizeRows = false;
+            dgvThresholds.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            dgvThresholds.BackgroundColor = Color.White;
+            dgvThresholds.Columns.AddRange(new DataGridViewColumn[] { colThrSensor, colThrUnit, colThrWarning, colThrCritical });
+            dgvThresholds.Dock = DockStyle.Fill;
+            dgvThresholds.Name = "dgvThresholds";
+            dgvThresholds.RowHeadersVisible = false;
+            dgvThresholds.TabIndex = 2;
+            // 
+            // colThrSensor
+            // 
+            colThrSensor.HeaderText = "Sensor";
+            colThrSensor.Name = "colThrSensor";
+            colThrSensor.ReadOnly = true;
+            // 
+            // colThrUnit
+            // 
+            colThrUnit.HeaderText = "Unit";
+            colThrUnit.Name = "colThrUnit";
+            colThrUnit.ReadOnly = true;
+            // 
+            // colThrWarning
+            // 
+            colThrWarning.HeaderText = "Warning limit";
+            colThrWarning.Name = "colThrWarning";
+            // 
+            // colThrCritical
+            // 
+            colThrCritical.HeaderText = "Critical limit";
+            colThrCritical.Name = "colThrCritical";
+            // 
+            // flpSettingsButtons
+            // 
+            flpSettingsButtons.AutoSize = true;
+            flpSettingsButtons.Controls.Add(btnSaveThresholds);
+            flpSettingsButtons.Controls.Add(lblSettingsMessage);
+            flpSettingsButtons.Margin = new Padding(0, 12, 0, 0);
+            flpSettingsButtons.Name = "flpSettingsButtons";
+            flpSettingsButtons.TabIndex = 3;
+            flpSettingsButtons.WrapContents = false;
+            // 
+            // btnSaveThresholds
+            // 
+            btnSaveThresholds.AutoSize = true;
+            btnSaveThresholds.Name = "btnSaveThresholds";
+            btnSaveThresholds.TabIndex = 0;
+            btnSaveThresholds.Text = "Save thresholds";
+            btnSaveThresholds.UseVisualStyleBackColor = true;
+            btnSaveThresholds.Click += btnSaveThresholds_Click;
+            // 
+            // lblSettingsMessage
+            // 
+            lblSettingsMessage.AutoSize = true;
+            lblSettingsMessage.Margin = new Padding(12, 8, 3, 0);
+            lblSettingsMessage.Name = "lblSettingsMessage";
+            lblSettingsMessage.TabIndex = 1;
             //
             // statusStrip
             //
@@ -467,6 +589,12 @@ namespace HCRMS
             tlpAlerts.ResumeLayout(false);
             tlpAlerts.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)dgvAlarms).EndInit();
+            pnlSettings.ResumeLayout(false);
+            tlpSettings.ResumeLayout(false);
+            tlpSettings.PerformLayout();
+            ((System.ComponentModel.ISupportInitialize)dgvThresholds).EndInit();
+            flpSettingsButtons.ResumeLayout(false);
+            flpSettingsButtons.PerformLayout();
             statusStrip.ResumeLayout(false);
             statusStrip.PerformLayout();
             ResumeLayout(false);
@@ -503,7 +631,19 @@ namespace HCRMS
         private DataGridView dgvAlarms;
         private Label lblControlsPage;
         private Label lblHistoricalDataPage;
-        private Label lblSettingsPage;
+        private DataGridViewTextBoxColumn colAckStatus;
+        private Panel pnlSettings;
+        private TableLayoutPanel tlpSettings;
+        private Label lblSettingsTitle;
+        private Label lblSettingsNote;
+        private DataGridView dgvThresholds;
+        private DataGridViewTextBoxColumn colThrSensor;
+        private DataGridViewTextBoxColumn colThrUnit;
+        private DataGridViewTextBoxColumn colThrWarning;
+        private DataGridViewTextBoxColumn colThrCritical;
+        private FlowLayoutPanel flpSettingsButtons;
+        private Button btnSaveThresholds;
+        private Label lblSettingsMessage;
         private StatusStrip statusStrip;
         private ToolStripStatusLabel lblDatabase;
         private System.Windows.Forms.Timer tmrPoll;
