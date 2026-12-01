@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- P17: tests for DatabaseManager, ScadaMonitor and the reading sources. -->
+  <!-- P17: Database and monitoring tests -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
@@ -10,11 +10,10 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0" />
-    <!-- Native SQLite 2.1.11 has a known vulnerability (CVE-2025-6965), so use the fixed version -->
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.12" />
   </ItemGroup>
 
-  <!-- Compile the real classes from the HCRMS project (no WinForms code). -->
+  <!-- Compile the existing HCRMS classes -->
   <ItemGroup>
     <Compile Include="../HCRMS/Models/*.cs" LinkBase="Models" />
     <Compile Include="../HCRMS/Data/*.cs" LinkBase="Data" />
@@ -22,6 +21,10 @@
     <Compile Include="../HCRMS/Core/SensorAlert.cs" Link="Core/SensorAlert.cs" />
     <Compile Include="../HCRMS/Core/ScadaMonitor.cs" Link="Core/ScadaMonitor.cs" />
     <Compile Include="../HCRMS/Core/AlarmManager.cs" Link="Core/AlarmManager.cs" />
+
+    <!-- P13: New manager classes -->
+    <Compile Include="../HCRMS/Core/ThresholdManager.cs" Link="Core/ThresholdManager.cs" />
+    <Compile Include="../HCRMS/Core/DeviceManager.cs" Link="Core/DeviceManager.cs" />
   </ItemGroup>
 
 </Project>
