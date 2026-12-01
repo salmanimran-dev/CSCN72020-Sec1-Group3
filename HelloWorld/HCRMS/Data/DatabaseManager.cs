@@ -103,6 +103,17 @@ namespace HCRMS.Data
                 ("$room", roomId), ("$device", sensor.DeviceID), ("$type", deviceType), ("$unit", sensor.Unit)));
         }
 
+        // Saves a device that is not a sensor, such as a room's alarm (no unit)
+        public bool SaveDevice(string roomId, string deviceId, string deviceType, string? unit)
+        {
+            return Write(new WriteOperation(
+                @"INSERT INTO Devices (RoomID, DeviceID, DeviceType, Unit)
+                  VALUES ($room, $device, $type, $unit)
+                  ON CONFLICT(RoomID, DeviceID) DO UPDATE
+                  SET DeviceType = excluded.DeviceType, Unit = excluded.Unit;",
+                ("$room", roomId), ("$device", deviceId), ("$type", deviceType), ("$unit", unit)));
+        }
+
         // Saves the sensor's default limits, without overwriting limits already saved
         public bool SaveDefaultThreshold(string roomId, Sensor sensor)
         {
@@ -111,6 +122,31 @@ namespace HCRMS.Data
                   VALUES ($room, $device, $warn, $crit, $at);",
                 ("$room", roomId), ("$device", sensor.DeviceID), ("$warn", sensor.WarningLimit),
                 ("$crit", sensor.CriticalLimit), ("$at", Format(DateTime.Now))));
+        }
+
+        // Saves limits changed on the Settings page (FR-08)
+        public bool SaveThreshold(string roomId, string deviceId, double warningLimit, double criticalLimit)
+        {
+            return Write(new WriteOperation(
+                @"INSERT INTO Thresholds (RoomID, DeviceID, WarningLimit, CriticalLimit, UpdatedAt)
+                  VALUES ($room, $device, $warn, $crit, $at)
+                  ON CONFLICT(RoomID, DeviceID) DO UPDATE
+                  SET WarningLimit = excluded.WarningLimit,
+                      CriticalLimit = excluded.CriticalLimit,
+                      UpdatedAt = excluded.UpdatedAt;",
+                ("$room", roomId), ("$device", deviceId), ("$warn", warningLimit),
+                ("$crit", criticalLimit), ("$at", Format(DateTime.Now))));
+        }
+
+        // Returns the saved limits for one sensor, or null if there are none
+        public (double Warning, double Critical)? GetThreshold(string roomId, string deviceId)
+        {
+            List<(double, double)> rows = Query(
+                @"SELECT WarningLimit, CriticalLimit FROM Thresholds
+                  WHERE RoomID = $room AND DeviceID = $device;",
+                r => (r.GetDouble(0), r.GetDouble(1)),
+                ("$room", roomId), ("$device", deviceId));
+            return rows.Count > 0 ? rows[0] : null;
         }
 
         // =====================================
