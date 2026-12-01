@@ -103,6 +103,17 @@ namespace HCRMS.Data
                 ("$room", roomId), ("$device", sensor.DeviceID), ("$type", deviceType), ("$unit", sensor.Unit)));
         }
 
+        // Saves a device that is not a sensor, such as a room's alarm (no unit)
+        public bool SaveDevice(string roomId, string deviceId, string deviceType, string? unit)
+        {
+            return Write(new WriteOperation(
+                @"INSERT INTO Devices (RoomID, DeviceID, DeviceType, Unit)
+                  VALUES ($room, $device, $type, $unit)
+                  ON CONFLICT(RoomID, DeviceID) DO UPDATE
+                  SET DeviceType = excluded.DeviceType, Unit = excluded.Unit;",
+                ("$room", roomId), ("$device", deviceId), ("$type", deviceType), ("$unit", unit)));
+        }
+
         // Saves the sensor's default limits, without overwriting limits already saved
         public bool SaveDefaultThreshold(string roomId, Sensor sensor)
         {

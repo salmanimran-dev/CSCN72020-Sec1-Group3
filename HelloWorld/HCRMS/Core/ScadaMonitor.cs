@@ -5,33 +5,34 @@ namespace HCRMS.Core
 {
     // P17 - SCADA monitoring loop (no UI code, so it can be tested on its own)
     // Each Poll() reads new values (FR-01), updates the sensors, saves every
-    // reading (FR-17) and raises an alert when a status changes (FR-06)
-    // P18: when AlarmManager (P15) and ThresholdManager (P13) are merged,
-    // CheckForAlert is the place to call them
+    // reading (FR-17) and passes each one to the AlarmManager (P15)
+    // P18: when DeviceManager and ThresholdManager (P13) are merged, they replace this class
     public class ScadaMonitor
     {
         private readonly IReadingSource source;
         private readonly DatabaseManager database;
 
-        // Last status of each sensor, so alerts are only raised on a change
-        private readonly Dictionary<(string RoomID, string DeviceID), string> lastStatus =
-            new Dictionary<(string RoomID, string DeviceID), string>();
-
-        private readonly List<SensorAlert> activeAlerts = new List<SensorAlert>();
-
         public IReadOnlyList<Room> Rooms { get; }
 
+        // Checks readings, raises alerts and drives each room's alarm (P15)
+        public AlarmManager Alarms { get; }
+
         // Alerts that have not been acknowledged yet
-        public IReadOnlyList<SensorAlert> ActiveAlerts => activeAlerts;
+        public IReadOnlyList<SensorAlert> ActiveAlerts => Alarms.ActiveAlerts;
 
         // Raised once for each new alert
-        public event EventHandler<SensorAlert>? AlertRaised;
+        public event EventHandler<SensorAlert>? AlertRaised
+        {
+            add { Alarms.AlertRaised += value; }
+            remove { Alarms.AlertRaised -= value; }
+        }
 
         public ScadaMonitor(IEnumerable<Room> rooms, IReadingSource source, DatabaseManager database)
         {
             Rooms = rooms.ToList();
             this.source = source;
             this.database = database;
+            Alarms = new AlarmManager(database);
         }
 
         // Saves the rooms and sensors, then loads each sensor's saved limits and logs start-up
@@ -42,6 +43,7 @@ namespace HCRMS.Core
             foreach (Room room in Rooms)
             {
                 database.SaveRoom(room);
+                Alarms.AddRoom(room);
                 foreach (Sensor sensor in room.Sensors)
                 {
                     database.SaveDevice(room.RoomID, sensor, SensorNames.For(sensor));
@@ -72,10 +74,12 @@ namespace HCRMS.Core
                 {
                     readings.TryGetValue((room.RoomID, sensor.DeviceID), out double? value);
                     ApplyReading(sensor, value);
-                    CheckForAlert(room, sensor, now);
+                    Alarms.CheckSensor(room, sensor, now);
                 }
                 database.LogReadings(room.RoomID, room.Sensors, now);
             }
+
+            Alarms.UpdateAlarmControllers();
         }
 
         // A missing or invalid value marks the sensor Failed instead of showing a made-up value (US-1)
@@ -90,72 +94,16 @@ namespace HCRMS.Core
             sensor.UpdateValue(value.Value);
         }
 
-        // Raises an alert and saves an alarm when a sensor moves to Warning, Critical or Failed
-        private void CheckForAlert(Room room, Sensor sensor, DateTime now)
-        {
-            var key = (room.RoomID, sensor.DeviceID);
-            string previous = lastStatus.TryGetValue(key, out string? status) ? status : "Normal";
-            lastStatus[key] = sensor.Status;
-
-            if (sensor.Status == previous || sensor.Status == "Normal")
-                return;
-
-            double? value = null;
-            if (double.IsFinite(sensor.CurrentValue))
-                value = sensor.CurrentValue;
-
-            long? alarmId = database.LogAlarm(now, room.RoomID, sensor.DeviceID, value, sensor.Status);
-
-            SensorAlert alert = new SensorAlert
-            {
-                AlarmID = alarmId,
-                Timestamp = now,
-                RoomID = room.RoomID,
-                DeviceID = sensor.DeviceID,
-                SensorName = SensorNames.For(sensor),
-                Value = value,
-                Unit = sensor.Unit,
-                Level = sensor.Status
-            };
-
-            activeAlerts.Add(alert);
-            AlertRaised?.Invoke(this, alert);
-        }
-
         // Saves the acknowledgement and its time (FR-07)
         public void Acknowledge(SensorAlert alert)
         {
-            if (!activeAlerts.Contains(alert))
-                return;
-
-            if (alert.AlarmID != null)
-                database.AcknowledgeAlarm(alert.AlarmID.Value, DateTime.Now);
-
-            database.LogEvent(alert.RoomID, alert.DeviceID, "AlarmAcknowledged",
-                              $"{alert.Level} alert on {alert.SensorName} ({alert.ValueText}) acknowledged.",
-                              "HMI user");
-
-            activeAlerts.Remove(alert);
+            Alarms.Acknowledge(alert);
         }
 
-        // Acknowledges a saved alarm from the Alarm History page, including alarms from earlier runs (FR-07)
+        // Acknowledges a saved alarm from the Alarm History page, including alarms from earlier runs
         public void Acknowledge(AlarmRecord alarm)
         {
-            if (alarm.Acknowledged)
-                return;
-
-            // If the alarm is still in the active list, acknowledge it there too
-            SensorAlert? active = activeAlerts.Find(a => a.AlarmID == alarm.AlarmID);
-            if (active != null)
-            {
-                Acknowledge(active);
-                return;
-            }
-
-            database.AcknowledgeAlarm(alarm.AlarmID, DateTime.Now);
-            database.LogEvent(alarm.RoomID, alarm.DeviceID, "AlarmAcknowledged",
-                              $"{alarm.Level} alarm #{alarm.AlarmID} acknowledged from Alarm History.",
-                              "HMI user");
+            Alarms.Acknowledge(alarm);
         }
 
         // =====================================

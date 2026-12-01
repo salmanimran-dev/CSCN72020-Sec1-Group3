@@ -392,8 +392,10 @@ namespace HCRMS
                 return;
             }
 
+            // The room's alarm (P15) sounds until its critical alerts are acknowledged
+            string alarm = monitor.Alarms.GetAlarmController(newest.RoomID).IsOn ? "   ·   Room alarm sounding" : "";
             lblCriticalBanner.Text =
-                $"CRITICAL:  {newest.RoomID} – {newest.SensorName} {newest.ValueText} at {newest.Timestamp:HH:mm:ss}";
+                $"CRITICAL:  {newest.RoomID} – {newest.SensorName} {newest.ValueText} at {newest.Timestamp:HH:mm:ss}{alarm}";
             lblCriticalBanner.Visible = true;
         }
 

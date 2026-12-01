@@ -53,7 +53,7 @@ try
     monitor.Start();
 
     Check("Rooms saved", Count(dbPath, "SELECT COUNT(*) FROM Rooms") == 3);
-    Check("Devices saved (3 rooms x 7 sensors)", Count(dbPath, "SELECT COUNT(*) FROM Devices") == 21);
+    Check("Devices saved (3 rooms x 7 sensors + 1 alarm)", Count(dbPath, "SELECT COUNT(*) FROM Devices") == 24);
     Check("Default thresholds saved", Count(dbPath, "SELECT COUNT(*) FROM Thresholds") == 21);
     Check("Start-up event logged", Count(dbPath, "SELECT COUNT(*) FROM Events WHERE EventType = 'SystemStart'") == 1);
 
@@ -90,6 +90,10 @@ try
     Check("Critical reading shows Critical", icuTemp.Status == "Critical");
     Check("Critical alert raised", raised.Count == 2 && raised[1].Level == "Critical");
 
+    // P15: the room's alarm sounds while a critical alert is unacknowledged
+    Check("ICU alarm sounds for the critical alert", monitor.Alarms.GetAlarmController("ICU-01").IsOn);
+    Check("NICU alarm stays silent", !monitor.Alarms.GetAlarmController("NICU-01").IsOn);
+
     List<AlarmRecord> alarms = db.GetAlarms("ICU-01", 100);
     Check("Critical alarm saved in SQLite",
         alarms.Count == 2 && alarms[0].Level == "Critical" && alarms[0].Value == 32.0);
@@ -116,6 +120,9 @@ try
     int activeBefore = monitor.ActiveAlerts.Count;
     monitor.Acknowledge(criticalAlert);
     Check("Acknowledged alert leaves the active list", monitor.ActiveAlerts.Count == activeBefore - 1);
+    Check("Alarm stops once the critical alert is acknowledged", !monitor.Alarms.GetAlarmController("ICU-01").IsOn);
+    Check("Alarm on and off are logged",
+        Count(dbPath, "SELECT COUNT(*) FROM Events WHERE EventType IN ('AlarmOn', 'AlarmOff') AND RoomID = 'ICU-01'") == 2);
     AlarmRecord ackRow = db.GetAlarms("ICU-01", 100).First(a => a.AlarmID == criticalAlert.AlarmID);
     Check("Acknowledgement saved with its time", ackRow.Acknowledged && ackRow.AcknowledgedAt != null);
     Check("Acknowledgement event logged",

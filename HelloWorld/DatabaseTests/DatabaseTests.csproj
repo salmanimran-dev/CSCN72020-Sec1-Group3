@@ -21,6 +21,7 @@
     <Compile Include="../HCRMS/Core/RoomFactory.cs" Link="Core/RoomFactory.cs" />
     <Compile Include="../HCRMS/Core/SensorAlert.cs" Link="Core/SensorAlert.cs" />
     <Compile Include="../HCRMS/Core/ScadaMonitor.cs" Link="Core/ScadaMonitor.cs" />
+    <Compile Include="../HCRMS/Core/AlarmManager.cs" Link="Core/AlarmManager.cs" />
   </ItemGroup>
 
 </Project>
