@@ -1,20 +1,24 @@
 {
   "format": 1,
   "restore": {
-    "C:\\Users\\KHUSHBOO NAYYAR\\Documents\\project 3 russ\\HelloWorld\\HCRMS\\HCRMS.csproj": {}
+    "C:\\Users\\rajra\\source\\repos\\CSCN72020-Sec1-Group3\\HelloWorld\\HCRMS\\HCRMS.csproj": {}
   },
   "projects": {
-    "C:\\Users\\KHUSHBOO NAYYAR\\Documents\\project 3 russ\\HelloWorld\\HCRMS\\HCRMS.csproj": {
+    "C:\\Users\\rajra\\source\\repos\\CSCN72020-Sec1-Group3\\HelloWorld\\HCRMS\\HCRMS.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "C:\\Users\\KHUSHBOO NAYYAR\\Documents\\project 3 russ\\HelloWorld\\HCRMS\\HCRMS.csproj",
+        "projectUniqueName": "C:\\Users\\rajra\\source\\repos\\CSCN72020-Sec1-Group3\\HelloWorld\\HCRMS\\HCRMS.csproj",
         "projectName": "HCRMS",
-        "projectPath": "C:\\Users\\KHUSHBOO NAYYAR\\Documents\\project 3 russ\\HelloWorld\\HCRMS\\HCRMS.csproj",
-        "packagesPath": "C:\\Users\\KHUSHBOO NAYYAR\\.nuget\\packages\\",
-        "outputPath": "C:\\Users\\KHUSHBOO NAYYAR\\Documents\\project 3 russ\\HelloWorld\\HCRMS\\obj\\",
+        "projectPath": "C:\\Users\\rajra\\source\\repos\\CSCN72020-Sec1-Group3\\HelloWorld\\HCRMS\\HCRMS.csproj",
+        "packagesPath": "C:\\Users\\rajra\\.nuget\\packages\\",
+        "outputPath": "C:\\Users\\rajra\\source\\repos\\CSCN72020-Sec1-Group3\\HelloWorld\\HCRMS\\obj\\",
         "projectStyle": "PackageReference",
+        "fallbackFolders": [
+          "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
+        ],
         "configFilePaths": [
-          "C:\\Users\\KHUSHBOO NAYYAR\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Users\\rajra\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
           "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
         ],
         "originalTargetFrameworks": [
@@ -41,12 +45,22 @@
           "auditLevel": "low",
           "auditMode": "all"
         },
-        "SdkAnalysisLevel": "11.0.100"
+        "SdkAnalysisLevel": "10.0.400"
       },
       "frameworks": {
         "net10.0-windows": {
           "framework": "net10.0-windows7.0",
           "targetAlias": "net10.0-windows",
+          "dependencies": {
+            "Microsoft.Data.Sqlite": {
+              "target": "Package",
+              "version": "[10.0.0, )"
+            },
+            "SQLitePCLRaw.lib.e_sqlite3": {
+              "target": "Package",
+              "version": "[2.1.12, )"
+            }
+          },
           "imports": [
             "net461",
             "net462",
@@ -66,7 +80,7 @@
               "privateAssets": "none"
             }
           },
-          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\11.0.100/PortableRuntimeIdentifierGraph.json",
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.401/PortableRuntimeIdentifierGraph.json",
           "packagesToPrune": {
             "Microsoft.CSharp": "(,4.7.32767]",
             "Microsoft.VisualBasic": "(,10.4.32767]",
