@@ -3,10 +3,6 @@ using HCRMS.Models;
 
 namespace HCRMS.Core
 {
-    // P17 - SCADA monitoring loop (no UI code, so it can be tested on its own)
-    // Each Poll() reads new values (FR-01), updates the sensors, saves every
-    // reading (FR-17) and passes each one to the AlarmManager (P15)
-    // P18: when DeviceManager and ThresholdManager (P13) are merged, they replace this class
     public class ScadaMonitor
     {
         private readonly IReadingSource source;
@@ -14,28 +10,42 @@ namespace HCRMS.Core
 
         public IReadOnlyList<Room> Rooms { get; }
 
-        // Checks readings, raises alerts and drives each room's alarm (P15)
+        // P13 - Threshold and device management.
+        public ThresholdManager Thresholds { get; }
+        public DeviceManager Devices { get; }
+
+        // P15 - Existing alarm management.
         public AlarmManager Alarms { get; }
 
-        // Alerts that have not been acknowledged yet
-        public IReadOnlyList<SensorAlert> ActiveAlerts => Alarms.ActiveAlerts;
+        public IReadOnlyList<SensorAlert> ActiveAlerts
+            => Alarms.ActiveAlerts;
 
-        // Raised once for each new alert
+        // Pass alarm events to the dashboard.
         public event EventHandler<SensorAlert>? AlertRaised
         {
             add { Alarms.AlertRaised += value; }
             remove { Alarms.AlertRaised -= value; }
         }
 
-        public ScadaMonitor(IEnumerable<Room> rooms, IReadingSource source, DatabaseManager database)
+        public ScadaMonitor(
+            IEnumerable<Room> rooms,
+            IReadingSource source,
+            DatabaseManager database)
         {
-            Rooms = rooms.ToList();
             this.source = source;
             this.database = database;
+
+            // Initialize the P13 managers.
+            Devices = new DeviceManager(rooms);
+            Thresholds = new ThresholdManager(database);
+
+            Rooms = Devices.Rooms;
+
+            // Initialize the existing alarm manager.
             Alarms = new AlarmManager(database);
         }
 
-        // Saves the rooms and sensors, then loads each sensor's saved limits and logs start-up
+        // Initializes monitoring and loads saved thresholds.
         public void Start()
         {
             database.Initialize();
@@ -44,25 +54,28 @@ namespace HCRMS.Core
             {
                 database.SaveRoom(room);
                 Alarms.AddRoom(room);
+
                 foreach (Sensor sensor in room.Sensors)
                 {
-                    database.SaveDevice(room.RoomID, sensor, SensorNames.For(sensor));
-                    database.SaveDefaultThreshold(room.RoomID, sensor);
+                    database.SaveDevice(
+                        room.RoomID,
+                        sensor,
+                        SensorNames.For(sensor));
 
-                    // Limits changed on the Settings page are kept between runs
-                    var saved = database.GetThreshold(room.RoomID, sensor.DeviceID);
-                    if (saved != null)
-                    {
-                        sensor.WarningLimit = saved.Value.Warning;
-                        sensor.CriticalLimit = saved.Value.Critical;
-                    }
+                    // P13 - Load thresholds through ThresholdManager.
+                    Thresholds.LoadThreshold(room, sensor);
                 }
             }
 
-            database.LogEvent(null, null, "SystemStart", $"Monitoring started using {source.Description}.", "System");
+            database.LogEvent(
+                null,
+                null,
+                "SystemStart",
+                $"Monitoring started using {source.Description}.",
+                "System");
         }
 
-        // Reads the next values for every room, saves them and checks for alerts
+        // Reads sensors, updates their status and checks alarms.
         public void Poll()
         {
             DateTime now = DateTime.Now;
@@ -72,98 +85,94 @@ namespace HCRMS.Core
             {
                 foreach (Sensor sensor in room.Sensors)
                 {
-                    readings.TryGetValue((room.RoomID, sensor.DeviceID), out double? value);
-                    ApplyReading(sensor, value);
+                    readings.TryGetValue(
+                        (room.RoomID, sensor.DeviceID),
+                        out double? value);
+
+                    // P13 - Process readings through DeviceManager.
+                    Devices.UpdateSensor(
+                        room.RoomID,
+                        sensor.DeviceID,
+                        value);
+
+                    // P15 - Check whether an alarm is required.
                     Alarms.CheckSensor(room, sensor, now);
                 }
-                database.LogReadings(room.RoomID, room.Sensors, now);
+
+                // Save all sensor readings to SQLite.
+                database.LogReadings(
+                    room.RoomID, room.Sensors, now);
             }
 
+            // Update the alarm controllers.
             Alarms.UpdateAlarmControllers();
         }
 
-        // A missing or invalid value marks the sensor Failed instead of showing a made-up value (US-1)
-        public static void ApplyReading(Sensor sensor, double? value)
+        // Maintains compatibility with existing tests.
+        public static void ApplyReading(
+            Sensor sensor, double? value)
         {
-            if (value == null || !double.IsFinite(value.Value))
-            {
-                sensor.CurrentValue = double.NaN;
-                sensor.Status = "Failed";
-                return;
-            }
-            sensor.UpdateValue(value.Value);
+            DeviceManager.ApplyReading(sensor, value);
         }
 
-        // Saves the acknowledgement and its time (FR-07)
+        // Acknowledges an active alert.
         public void Acknowledge(SensorAlert alert)
         {
             Alarms.Acknowledge(alert);
         }
 
-        // Acknowledges a saved alarm from the Alarm History page, including alarms from earlier runs
+        // Acknowledges an alarm from the history page.
         public void Acknowledge(AlarmRecord alarm)
         {
             Alarms.Acknowledge(alarm);
         }
 
-        // =====================================
-        // Thresholds (Settings page)
-        // =====================================
-
-        // The values each sensor can physically report: (lowest, highest)
-        public static (double Min, double Max) PhysicalRange(Sensor sensor)
+        // Maintains compatibility with the existing settings page.
+        public static (double Min, double Max) PhysicalRange(
+            Sensor sensor)
         {
-            return sensor switch
-            {
-                TemperatureSensor => (0, 50),
-                HumiditySensor => (0, 100),
-                OxygenSensor => (0, 100),
-                AirQualitySensor => (0, 500),
-                PressureSensor => (0, 100),
-                SmokeSensor => (0, 1000),
-                PowerSensor => (210, 300), // below 210 V is already a fixed low-voltage warning
-                _ => (0, double.MaxValue)
-            };
+            return ThresholdManager.PhysicalRange(sensor);
         }
 
-        // Returns why the limits are invalid, or null if they are fine (FR-09)
-        public static string? ValidateThreshold(Sensor sensor, double warningLimit, double criticalLimit)
+        // Delegates threshold validation to ThresholdManager.
+        public static string? ValidateThreshold(
+            Sensor sensor,
+            double warningLimit,
+            double criticalLimit)
         {
-            (double min, double max) = PhysicalRange(sensor);
-            string name = SensorNames.For(sensor);
-
-            if (warningLimit <= min || warningLimit > max)
-                return $"{name}: the warning limit must be above {min} and at most {max} {sensor.Unit}.";
-            if (criticalLimit <= min || criticalLimit > max)
-                return $"{name}: the critical limit must be above {min} and at most {max} {sensor.Unit}.";
-            if (warningLimit >= criticalLimit)
-                return $"{name}: the warning limit must be lower than the critical limit.";
-            return null;
+            return ThresholdManager.ValidateThreshold(
+                sensor, warningLimit, criticalLimit);
         }
 
-        // Applies new limits straight away, saves them and logs the change (FR-08)
-        public void SetThreshold(Room room, Sensor sensor, double warningLimit, double criticalLimit)
+        // Delegates threshold updates to ThresholdManager.
+        public void SetThreshold(
+            Room room,
+            Sensor sensor,
+            double warningLimit,
+            double criticalLimit)
         {
-            sensor.WarningLimit = warningLimit;
-            sensor.CriticalLimit = criticalLimit;
+            Thresholds.SetThreshold(
+                room, sensor, warningLimit, criticalLimit);
 
-            database.SaveThreshold(room.RoomID, sensor.DeviceID, warningLimit, criticalLimit);
-            database.LogEvent(room.RoomID, sensor.DeviceID, "ThresholdChanged",
-                              $"{SensorNames.For(sensor)} limits set to warning {warningLimit:0.##} and critical {criticalLimit:0.##} {sensor.Unit}.",
-                              "HMI user");
             database.LogCommand(
                 room.RoomID,
                 sensor.DeviceID,
                 "ThresholdChange",
                 $"Warning: {warningLimit:0.##}, Critical: {criticalLimit:0.##} {sensor.Unit}",
                 "HMI user",
-                "Success"); 
+                "Success");
         }
 
-        // Logs shut-down and saves anything still waiting in memory
+        // Logs shutdown and saves pending database operations.
         public void Stop()
         {
-            database.LogEvent(null, null, "SystemStop", "Monitoring stopped.", "System");
+            database.LogEvent(
+                null,
+                null,
+                "SystemStop",
+                "Monitoring stopped.",
+                "System");
+
             database.FlushPending();
         }
     }
