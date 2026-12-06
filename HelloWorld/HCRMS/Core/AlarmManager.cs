@@ -111,6 +111,13 @@ namespace HCRMS.Core
             database.LogEvent(alert.RoomID, alert.DeviceID, "AlarmAcknowledged",
                               $"{alert.Level} alert on {alert.SensorName} ({alert.ValueText}) acknowledged.",
                               "HMI user");
+            database.LogCommand(
+                alert.RoomID,
+                alert.DeviceID,
+                "AlarmAcknowledgement",
+                $"{alert.Level} alert on {alert.SensorName} acknowledged.",
+                "HMI user",
+                "Success");
 
             activeAlerts.Remove(alert);
             UpdateAlarmControllers();
@@ -134,6 +141,13 @@ namespace HCRMS.Core
             database.LogEvent(alarm.RoomID, alarm.DeviceID, "AlarmAcknowledged",
                               $"{alarm.Level} alarm #{alarm.AlarmID} acknowledged from Alarm History.",
                               "HMI user");
+            database.LogCommand(
+                alarm.RoomID,
+                alarm.DeviceID,
+                "AlarmAcknowledgement",
+                $"{alarm.Level} alarm #{alarm.AlarmID} acknowledged from Alarm History.",
+                "HMI user",
+                "Success");
         }
     }
 }

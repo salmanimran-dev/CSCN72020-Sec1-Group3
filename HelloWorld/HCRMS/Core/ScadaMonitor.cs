@@ -153,6 +153,14 @@ namespace HCRMS.Core
         {
             Thresholds.SetThreshold(
                 room, sensor, warningLimit, criticalLimit);
+
+            database.LogCommand(
+                room.RoomID,
+                sensor.DeviceID,
+                "ThresholdChange",
+                $"Warning: {warningLimit:0.##}, Critical: {criticalLimit:0.##} {sensor.Unit}",
+                "HMI user",
+                "Success");
         }
 
         // Logs shutdown and saves pending database operations.

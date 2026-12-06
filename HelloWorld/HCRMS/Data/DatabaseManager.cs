@@ -7,7 +7,28 @@ namespace HCRMS.Data
     // Read-only alarm record shown in the Alarm History page (NFR-05)
     public record AlarmRecord(long AlarmID, DateTime Timestamp, string RoomID, string DeviceID,
                               double? Value, string Level, bool Acknowledged, DateTime? AcknowledgedAt);
-
+    
+    // Stores one system event record.
+    public record EventRecord(
+    long EventID,
+    DateTime Timestamp,
+    string? RoomID,
+    string? DeviceID,
+    string EventType,
+    string Description,
+    string UserRole
+);
+    // Stores one user command and its execution result.
+    public record CommandRecord(
+    long CommandID,
+    DateTime Timestamp,
+    string? RoomID,
+    string? DeviceID,
+    string CommandType,
+    string Description,
+    string UserRole,
+    string Result
+);
     // P17 - The only class that talks to SQLite (IR-04)
     // Tables: Rooms, Devices, Thresholds, Readings, Alarms and Events
     // If the database is locked, writes wait in memory and are saved later (NFR-04)
@@ -257,6 +278,68 @@ namespace HCRMS.Data
                 ("$at", Format(DateTime.Now)), ("$room", roomId), ("$device", deviceId),
                 ("$type", eventType), ("$desc", description), ("$role", userRole)));
         }
+        // Saves a user command and its result.
+        public bool LogCommand(
+            string? roomId,
+            string? deviceId,
+            string commandType,
+            string description,
+            string userRole,
+            string result)
+        {
+            return Write(new WriteOperation(
+                @"INSERT INTO Commands
+          (Timestamp, RoomID, DeviceID, CommandType, Description, UserRole, Result)
+          VALUES ($at, $room, $device, $type, $desc, $role, $result);",
+                ("$at", Format(DateTime.Now)),
+                ("$room", (object?)roomId),
+                ("$device", (object?)deviceId),
+                ("$type", commandType),
+                ("$desc", description),
+                ("$role", userRole),
+                ("$result", result)));
+        }
+
+
+        // Returns event history, newest first
+        public List<EventRecord> GetEvents(int limit = 200)
+        {
+            return Query(
+                @"SELECT EventID, Timestamp, RoomID, DeviceID, EventType, Description, UserRole
+          FROM Events
+          ORDER BY Timestamp DESC, EventID DESC
+          LIMIT $limit;",
+                r => new EventRecord(
+                    r.GetInt64(0),
+                    Parse(r.GetString(1)),
+                    r.IsDBNull(2) ? null : r.GetString(2),
+                    r.IsDBNull(3) ? null : r.GetString(3),
+                    r.GetString(4),
+                    r.GetString(5),
+                    r.GetString(6)),
+                ("$limit", limit));
+        }
+
+        // Returns command history, newest first.
+        public List<CommandRecord> GetCommands(int limit = 200)
+        {
+            return Query(
+                @"SELECT CommandID, Timestamp, RoomID, DeviceID,
+                 CommandType, Description, UserRole, Result
+          FROM Commands
+          ORDER BY Timestamp DESC, CommandID DESC
+          LIMIT $limit;",
+                r => new CommandRecord(
+                    r.GetInt64(0),
+                    Parse(r.GetString(1)),
+                    r.IsDBNull(2) ? null : r.GetString(2),
+                    r.IsDBNull(3) ? null : r.GetString(3),
+                    r.GetString(4),
+                    r.GetString(5),
+                    r.GetString(6),
+                    r.GetString(7)),
+                ("$limit", limit));
+        }
 
         // Tries to save anything still waiting in memory
         public bool FlushPending()
@@ -320,6 +403,17 @@ CREATE TABLE IF NOT EXISTS Events (
     EventType   TEXT NOT NULL,
     Description TEXT NOT NULL,
     UserRole    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS Commands (
+    CommandID   INTEGER PRIMARY KEY AUTOINCREMENT,
+    Timestamp   TEXT NOT NULL,
+    RoomID      TEXT,
+    DeviceID    TEXT,
+    CommandType TEXT NOT NULL,
+    Description TEXT NOT NULL,
+    UserRole    TEXT NOT NULL,
+    Result      TEXT NOT NULL
 );
 ";
 
