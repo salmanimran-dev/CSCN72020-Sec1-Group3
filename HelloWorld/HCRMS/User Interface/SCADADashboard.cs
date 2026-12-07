@@ -19,6 +19,9 @@ namespace HCRMS
         // Reads new values for every room and raises alerts
         private readonly ScadaMonitor monitor;
 
+        //Control HVAC, ventilation, humidifier and dehumidifier
+        private readonly ControllerManager controllers;
+
         // One tile for each sensor in the selected room
         private readonly List<SensorTile> tiles = new List<SensorTile>();
 
@@ -55,6 +58,7 @@ namespace HCRMS
             database = new DatabaseManager(DatabaseManager.DefaultDatabasePath());
             monitor = new ScadaMonitor(rooms, source, database);
             monitor.AlertRaised += Monitor_AlertRaised;
+            controllers = monitor.Controllers;
 
             foreach (Room room in monitor.Rooms)
             {
@@ -242,6 +246,7 @@ namespace HCRMS
         private void btnNavControls_Click(object? sender, EventArgs e)
         {
             ShowPage(btnNavControls);
+            BuildControlsPage();
         }
 
         private void btnNavHistoricalData_Click(object? sender, EventArgs e)
@@ -374,7 +379,13 @@ namespace HCRMS
 
             if (pnlSettings.Visible)
                 ShowThresholds();
+            // Refresh equipment controls when the selected room changes.
+            if (lblControlsPage.Visible)
+                BuildControlsPage();
         }
+
+
+
 
         // =====================================
         // Alarm History page
@@ -436,6 +447,321 @@ namespace HCRMS
             monitor.Acknowledge(alarm);
             RefreshDashboard(true);
         }
+
+
+        // =====================================
+        // Controls page
+        // =====================================
+
+        // Builds the equipment controls for the selected room.
+        private void BuildControlsPage()
+        {
+            Room room = SelectedRoom;
+
+            lblControlsPage.SuspendLayout();
+            lblControlsPage.Controls.Clear();
+
+            TableLayoutPanel page = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 3,
+                BackColor = Color.White
+            };
+
+            page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            page.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+            Label title = new Label
+            {
+                Text = $"Equipment Controls - {room.RoomID}",
+                AutoSize = true,
+                Font = new Font("Segoe UI", 17F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(18, 38, 63),
+                Margin = new Padding(0, 0, 0, 6)
+            };
+
+            Label description = new Label
+            {
+                Text = "Monitor and manage the environmental equipment in this room.",
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9.5F),
+                ForeColor = Color.FromArgb(100, 110, 120),
+                Margin = new Padding(0, 0, 0, 18)
+            };
+
+            FlowLayoutPanel cards = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoScroll = true,
+                WrapContents = true,
+                FlowDirection = FlowDirection.LeftToRight,
+                BackColor = Color.White,
+                Padding = new Padding(0, 4, 8, 8)
+            };
+
+            // HVAC controls
+            NumericUpDown temperatureInput = new NumericUpDown
+            {
+                Minimum = 16,
+                Maximum = 30,
+                DecimalPlaces = 1,
+                Increment = 0.5M,
+                Value = (decimal)room.HVAC.TemperatureSetpoint,
+                Width = 95,
+                Font = new Font("Segoe UI", 10F)
+            };
+
+            Button applyTemperature = CreateControlButton("Apply");
+
+            applyTemperature.Click += (sender, e) =>
+            {
+                try
+                {
+                    controllers.SetTemperature(
+                        room,
+                        (double)temperatureInput.Value);
+
+                    MessageBox.Show(
+                        "Temperature setpoint updated successfully.",
+                        "HVAC",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(
+                        ex.Message,
+                        "Unable to update temperature",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+            };
+
+            FlowLayoutPanel temperatureRow = CreateControlRow(
+                "Temperature (°C)",
+                temperatureInput,
+                applyTemperature);
+
+            cards.Controls.Add(CreateEquipmentCard(
+                "HVAC System",
+                "Controls the room heating and cooling system.",
+                room.HVAC.IsOn,
+                () =>
+                {
+                    controllers.SetHVAC(room, !room.HVAC.IsOn);
+                    BuildControlsPage();
+                },
+                temperatureRow));
+
+            // Ventilation controls
+            NumericUpDown fanSpeedInput = new NumericUpDown
+            {
+                Minimum = 0,
+                Maximum = 100,
+                Increment = 5,
+                Value = room.Ventilation.FanSpeed,
+                Width = 95,
+                Font = new Font("Segoe UI", 10F)
+            };
+
+            Button applyFanSpeed = CreateControlButton("Apply");
+
+            applyFanSpeed.Click += (sender, e) =>
+            {
+                try
+                {
+                    controllers.SetFanSpeed(
+                        room,
+                        (int)fanSpeedInput.Value);
+
+                    MessageBox.Show(
+                        "Fan speed updated successfully.",
+                        "Ventilation",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(
+                        ex.Message,
+                        "Unable to update fan speed",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+            };
+
+            FlowLayoutPanel fanSpeedRow = CreateControlRow(
+                "Fan speed (%)",
+                fanSpeedInput,
+                applyFanSpeed);
+
+            cards.Controls.Add(CreateEquipmentCard(
+                "Ventilation System",
+                "Controls room air circulation and ventilation.",
+                room.Ventilation.IsOn,
+                () =>
+                {
+                    controllers.SetVentilation(room, !room.Ventilation.IsOn);
+                    BuildControlsPage();
+                },
+                fanSpeedRow));
+
+            // Humidifier controls
+            cards.Controls.Add(CreateEquipmentCard(
+                "Humidifier",
+                "Adds moisture to maintain room humidity.",
+                room.Humidifier.IsOn,
+                () =>
+                {
+                    controllers.SetHumidifier(room, !room.Humidifier.IsOn);
+                    BuildControlsPage();
+                }));
+
+            // Dehumidifier controls
+            cards.Controls.Add(CreateEquipmentCard(
+                "Dehumidifier",
+                "Removes excess moisture from the room.",
+                room.Dehumidifier.IsOn,
+                () =>
+                {
+                    controllers.SetDehumidifier(room, !room.Dehumidifier.IsOn);
+                    BuildControlsPage();
+                }));
+
+            page.Controls.Add(title, 0, 0);
+            page.Controls.Add(description, 0, 1);
+            page.Controls.Add(cards, 0, 2);
+
+            lblControlsPage.Controls.Add(page);
+            lblControlsPage.ResumeLayout(true);
+        }
+
+        // Creates a standard equipment card.
+        private Panel CreateEquipmentCard(
+            string equipmentName,
+            string description,
+            bool isOn,
+            Action toggleAction,
+            params Control[] extraControls)
+        {
+            Panel card = new Panel
+            {
+                Width = 470,
+                Height = 220,
+                BackColor = Color.FromArgb(250, 252, 254),
+                BorderStyle = BorderStyle.FixedSingle,
+                Padding = new Padding(16),
+                Margin = new Padding(0, 0, 18, 18)
+            };
+
+            Label title = new Label
+            {
+                Text = equipmentName,
+                AutoSize = true,
+                Font = new Font("Segoe UI", 12F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(18, 38, 63),
+                Location = new Point(16, 14)
+            };
+
+            Label details = new Label
+            {
+                Text = description,
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9F),
+                ForeColor = Color.FromArgb(100, 110, 120),
+                Location = new Point(16, 43)
+            };
+
+            Label status = new Label
+            {
+                Text = isOn ? "● ON" : "● OFF",
+                AutoSize = true,
+                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
+                ForeColor = isOn
+                    ? Color.FromArgb(46, 125, 50)
+                    : Color.FromArgb(117, 117, 117),
+                Location = new Point(16, 78)
+            };
+
+            Button toggleButton = CreateControlButton(
+                isOn ? "Turn Off" : "Turn On");
+
+            toggleButton.Location = new Point(16, 108);
+            toggleButton.Click += (sender, e) => toggleAction();
+
+            card.Controls.Add(title);
+            card.Controls.Add(details);
+            card.Controls.Add(status);
+            card.Controls.Add(toggleButton);
+
+            int nextY = 153;
+
+            foreach (Control control in extraControls)
+            {
+                control.Location = new Point(16, nextY);
+                card.Controls.Add(control);
+                nextY += control.Height + 8;
+            }
+
+            return card;
+        }
+
+        // Creates a row containing a setting, its input and an Apply button.
+        private FlowLayoutPanel CreateControlRow(
+            string labelText,
+            Control input,
+            Button applyButton)
+        {
+            FlowLayoutPanel row = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                WrapContents = false,
+                FlowDirection = FlowDirection.LeftToRight,
+                Margin = new Padding(0),
+                Padding = new Padding(0)
+            };
+
+            Label label = new Label
+            {
+                Text = labelText,
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9F),
+                ForeColor = Color.FromArgb(18, 38, 63),
+                Margin = new Padding(0, 7, 10, 0)
+            };
+
+            applyButton.Margin = new Padding(10, 0, 0, 0);
+
+            row.Controls.Add(label);
+            row.Controls.Add(input);
+            row.Controls.Add(applyButton);
+
+            return row;
+        }
+
+        // Creates a consistent blue action button.
+        private Button CreateControlButton(string buttonText)
+        {
+            Button button = new Button
+            {
+                Text = buttonText,
+                AutoSize = true,
+                BackColor = Color.FromArgb(31, 111, 178),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                Padding = new Padding(12, 4, 12, 4),
+                Cursor = Cursors.Hand
+            };
+
+            button.FlatAppearance.BorderSize = 0;
+
+            return button;
+        }
+
 
         // =====================================
         // Settings page
