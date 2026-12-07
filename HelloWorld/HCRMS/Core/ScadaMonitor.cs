@@ -1,3 +1,4 @@
+
 using HCRMS.Data;
 using HCRMS.Models;
 
@@ -16,6 +17,9 @@ namespace HCRMS.Core
 
         // P15 - Existing alarm management.
         public AlarmManager Alarms { get; }
+
+        // P20 - Automatic device responses.
+        public AutomaticResponseManager Responses { get; }
 
         public IReadOnlyList<SensorAlert> ActiveAlerts
             => Alarms.ActiveAlerts;
@@ -43,6 +47,9 @@ namespace HCRMS.Core
 
             // Initialize the existing alarm manager.
             Alarms = new AlarmManager(database);
+
+            // P20 - Initialize automatic response manager.
+            Responses = new AutomaticResponseManager(database);
         }
 
         // Initializes monitoring and loads saved thresholds.
@@ -54,6 +61,9 @@ namespace HCRMS.Core
             {
                 database.SaveRoom(room);
                 Alarms.AddRoom(room);
+
+                // P20 - Initialize controllers for each room.
+                Responses.AddRoom(room);
 
                 foreach (Sensor sensor in room.Sensors)
                 {
@@ -98,6 +108,10 @@ namespace HCRMS.Core
                     // P15 - Check whether an alarm is required.
                     Alarms.CheckSensor(room, sensor, now);
                 }
+
+                // P20 - Evaluate automatic equipment responses
+                // after all sensors in the room have been updated.
+                Responses.EvaluateRoom(room);
 
                 // Save all sensor readings to SQLite.
                 database.LogReadings(
@@ -154,6 +168,7 @@ namespace HCRMS.Core
             Thresholds.SetThreshold(
                 room, sensor, warningLimit, criticalLimit);
 
+            // P31 - Log threshold change commands.
             database.LogCommand(
                 room.RoomID,
                 sensor.DeviceID,

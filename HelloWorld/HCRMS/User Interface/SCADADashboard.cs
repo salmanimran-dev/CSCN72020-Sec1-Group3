@@ -1,4 +1,4 @@
-using System.Media;
+﻿using System.Media;
 using HCRMS.Core;
 using HCRMS.Data;
 using HCRMS.Models;
@@ -170,26 +170,123 @@ namespace HCRMS
         // Dashboard updates
         // =====================================
 
-        // Shows the page for the clicked sidebar button and highlights that button
-        private void ShowPage(Button navButton)
+
+// Shows the page for the clicked sidebar button.
+private void ShowPage(Button navButton)
+{
+    tlpDashboard.Visible = navButton == btnNavDashboard;
+    dgvAlarms.Visible = navButton == btnNavAlarmHistory;
+    lblControlsPage.Visible = navButton == btnNavControls;
+    lblHistoricalDataPage.Visible = navButton == btnNavHistoricalData;
+    pnlSettings.Visible = navButton == btnNavSettings;
+
+    Button[] navButtons =
+    {
+        btnNavDashboard,
+        btnNavControls,
+        btnNavAlarmHistory,
+        btnNavHistoricalData,
+        btnNavSettings
+    };
+
+    foreach (Button button in navButtons)
+    {
+        button.BackColor =
+            button == navButton ? NavSelected : NavNormal;
+    }
+
+    RefreshAlarmHistory(true);
+
+    // P20 - Display automatic controller states.
+    RefreshControllerStatus();
+
+    if (pnlSettings.Visible)
+        ShowThresholds();
+}
+
+// =====================================
+// P20 - Automatic equipment status
+// =====================================
+
+// Displays the current controller states for the selected room.
+private void RefreshControllerStatus()
+{
+    if (!lblControlsPage.Visible)
+        return;
+
+    Room room = SelectedRoom;
+
+    // Use the same controllers managed by AutomaticResponseManager.
+    var controllers = monitor.Responses.GetControllers(room.RoomID);
+
+    List<string> lines = new List<string>
+    {
+        $"Automatic Equipment Status - {room.RoomID}",
+        "",
+        "Mode: Automatic (Read-only)",
+        ""
+    };
+
+    foreach (Controller controller in controllers)
+    {
+        string status = controller.IsOn ? "ON" : "OFF";
+
+        switch (controller)
         {
-            tlpDashboard.Visible = navButton == btnNavDashboard;
-            dgvAlarms.Visible = navButton == btnNavAlarmHistory;
-            lblControlsPage.Visible = navButton == btnNavControls;
-            lblHistoricalDataPage.Visible = navButton == btnNavHistoricalData;
-            pnlSettings.Visible = navButton == btnNavSettings;
+            case HVACController hvac:
+                lines.Add($"HVAC: {status}");
+                lines.Add($"Temperature setpoint: {hvac.TemperatureSetpoint:0.0} Â°C");
+                break;
 
-            Button[] navButtons = { btnNavDashboard, btnNavControls, btnNavAlarmHistory, btnNavHistoricalData, btnNavSettings };
-            foreach (Button button in navButtons)
-            {
-                button.BackColor = button == navButton ? NavSelected : NavNormal;
-            }
+            case HumidifierController:
+                lines.Add($"Humidifier: {status}");
+                break;
 
-            RefreshAlarmHistory(true);
+            case DehumidifierController:
+                lines.Add($"Dehumidifier: {status}");
+                break;
 
-            if (pnlSettings.Visible)
-                ShowThresholds();
+            case VentilationFanController fan:
+                lines.Add($"Ventilation fan: {status}");
+                lines.Add($"Fan speed: {fan.FanSpeed}%");
+                break;
         }
+
+        lines.Add("");
+    }
+
+    // Display the existing room alarm state.
+    var alarm = monitor.Alarms.GetAlarmController(room.RoomID);
+
+    lines.Add($"Room alarm: {(alarm.IsOn ? "ON" : "OFF")}");
+    lines.Add("");
+
+    // Notify the user when a sensor has failed.
+    var failedSensors = room.Sensors
+        .Where(sensor => sensor.Status == "Failed")
+        .ToList();
+
+    if (failedSensors.Count > 0)
+    {
+        lines.Add("WARNING: Sensor failure detected.");
+
+        foreach (Sensor sensor in failedSensors)
+        {
+            lines.Add($"Failed sensor: {SensorNames.For(sensor)}");
+        }
+
+        lines.Add("Affected equipment may retain its previous state.");
+    }
+    else
+    {
+        lines.Add("No sensor failures detected.");
+    }
+
+    lines.Add("");
+    lines.Add("Equipment states update every 2 seconds.");
+
+    lblControlsPage.Text = string.Join(Environment.NewLine, lines);
+}
 
         // =====================================
         // Alarm History page
@@ -213,7 +310,7 @@ namespace HCRMS
 
             if (alarm.Acknowledged)
             {
-                e.Value = "✓ Acknowledged";
+                e.Value = "âœ“ Acknowledged";
                 e.CellStyle!.ForeColor = Color.FromArgb(46, 125, 50);
                 acknowledgedFont ??= new Font(dgvAlarms.Font, FontStyle.Bold);
                 e.CellStyle.Font = acknowledgedFont;
@@ -249,7 +346,7 @@ namespace HCRMS
         private void ShowThresholds()
         {
             Room room = SelectedRoom;
-            lblSettingsTitle.Text = $"Alarm thresholds – {room.RoomID}";
+            lblSettingsTitle.Text = $"Alarm thresholds â€“ {room.RoomID}";
 
             dgvThresholds.Rows.Clear();
             foreach (Sensor sensor in room.Sensors)
@@ -326,20 +423,26 @@ namespace HCRMS
             tlpSensors.ResumeLayout(true);
         }
 
-        private void RefreshDashboard(bool forceHistory)
-        {
-            Room room = SelectedRoom;
 
-            for (int i = 0; i < tiles.Count && i < room.Sensors.Count; i++)
-            {
-                tiles[i].ShowSensor(room.Sensors[i]);
-            }
+private void RefreshDashboard(bool forceHistory)
+{
+    Room room = SelectedRoom;
 
-            UpdateAlertList();
-            UpdateCriticalBanner();
-            RefreshAlarmHistory(forceHistory);
-            UpdateStatusBar();
-        }
+    for (int i = 0; i < tiles.Count && i < room.Sensors.Count; i++)
+    {
+        tiles[i].ShowSensor(room.Sensors[i]);
+    }
+
+    UpdateAlertList();
+    UpdateCriticalBanner();
+    RefreshAlarmHistory(forceHistory);
+
+    // P20 - Refresh equipment states after every polling cycle.
+    RefreshControllerStatus();
+
+    UpdateStatusBar();
+}
+
 
         // Lists all unacknowledged alerts: Critical first, then Failed, then Warning
         private void UpdateAlertList()
@@ -393,9 +496,9 @@ namespace HCRMS
             }
 
             // The room's alarm (P15) sounds until its critical alerts are acknowledged
-            string alarm = monitor.Alarms.GetAlarmController(newest.RoomID).IsOn ? "   ·   Room alarm sounding" : "";
+            string alarm = monitor.Alarms.GetAlarmController(newest.RoomID).IsOn ? "   Â·   Room alarm sounding" : "";
             lblCriticalBanner.Text =
-                $"CRITICAL:  {newest.RoomID} – {newest.SensorName} {newest.ValueText} at {newest.Timestamp:HH:mm:ss}{alarm}";
+                $"CRITICAL:  {newest.RoomID} â€“ {newest.SensorName} {newest.ValueText} at {newest.Timestamp:HH:mm:ss}{alarm}";
             lblCriticalBanner.Visible = true;
         }
 
@@ -424,7 +527,7 @@ namespace HCRMS
             {
                 lblDatabase.ForeColor = Color.DarkRed;
                 lblDatabase.Text =
-                    $"Database unavailable – {database.PendingWriteCount} record(s) are kept in memory " +
+                    $"Database unavailable â€“ {database.PendingWriteCount} record(s) are kept in memory " +
                     "and will be saved automatically when it is available again.";
             }
             else if (database.LastError != null)

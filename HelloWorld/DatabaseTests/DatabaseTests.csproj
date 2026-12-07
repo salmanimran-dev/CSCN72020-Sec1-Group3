@@ -22,9 +22,12 @@
     <Compile Include="../HCRMS/Core/ScadaMonitor.cs" Link="Core/ScadaMonitor.cs" />
     <Compile Include="../HCRMS/Core/AlarmManager.cs" Link="Core/AlarmManager.cs" />
 
-    <!-- P13: New manager classes -->
+    <!-- P13: Threshold and device management -->
     <Compile Include="../HCRMS/Core/ThresholdManager.cs" Link="Core/ThresholdManager.cs" />
     <Compile Include="../HCRMS/Core/DeviceManager.cs" Link="Core/DeviceManager.cs" />
+
+    <!-- P20: Automatic device responses -->
+    <Compile Include="../HCRMS/Core/AutomaticResponseManager.cs" Link="Core/AutomaticResponseManager.cs" />
   </ItemGroup>
 
 </Project>
