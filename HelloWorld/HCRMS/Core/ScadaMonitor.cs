@@ -1,3 +1,4 @@
+using HCRMS;
 using HCRMS.Data;
 using HCRMS.Models;
 
@@ -16,6 +17,8 @@ namespace HCRMS.Core
 
         // P15 - Existing alarm management.
         public AlarmManager Alarms { get; }
+
+        public ControllerManager Controllers { get; }
 
         public IReadOnlyList<SensorAlert> ActiveAlerts
             => Alarms.ActiveAlerts;
@@ -43,6 +46,8 @@ namespace HCRMS.Core
 
             // Initialize the existing alarm manager.
             Alarms = new AlarmManager(database);
+            Controllers = new ControllerManager(database);
+
         }
 
         // Initializes monitoring and loads saved thresholds.
@@ -54,6 +59,11 @@ namespace HCRMS.Core
             {
                 database.SaveRoom(room);
                 Alarms.AddRoom(room);
+                database.SaveDevice(room.RoomID, room.HVAC.DeviceID, "HVAC", null);
+                database.SaveDevice(room.RoomID, room.Ventilation.DeviceID, "Ventilation", null);
+                database.SaveDevice(room.RoomID, room.Humidifier.DeviceID, "Humidifier", null);
+                database.SaveDevice(room.RoomID, room.Dehumidifier.DeviceID, "Dehumidifier", null);
+
 
                 foreach (Sensor sensor in room.Sensors)
                 {
