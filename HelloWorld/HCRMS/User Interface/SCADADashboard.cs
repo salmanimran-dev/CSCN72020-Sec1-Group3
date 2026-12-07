@@ -1,3 +1,4 @@
+
 using System.Media;
 using HCRMS.Core;
 using HCRMS.Data;
@@ -25,13 +26,23 @@ namespace HCRMS
         private Font? acknowledgedFont;
         private Font? acknowledgeLinkFont;
 
-        // Remembers what the alarm history last showed, so it doesn't reload
-        // (and jump back to the top) every 2 seconds when nothing changed
+        // Remembers what the alarm history last showed
         private string lastAlarmsKey = "";
+
+        // Event Log and Command Log pages
+        private Button btnNavEventLog = null!;
+        private Button btnNavCommandLog = null!;
+
+        private DataGridView dgvEvents = null!;
+        private DataGridView dgvCommands = null!;
 
         public SCADADashboard()
         {
             InitializeComponent();
+
+            // Create the Event Log and Command Log navigation and pages
+            InitializeLogNavigation();
+            InitializeLogPages();
 
             // Create the ICU, NICU and operating room with their seven sensors
             List<Room> rooms = RoomFactory.CreateDefaultRooms();
@@ -67,39 +78,156 @@ namespace HCRMS
         }
 
         // =====================================
-        // Events
+        // Event Log and Command Log pages
         // =====================================
 
-        // Reads new values every 2 seconds (NFR-01)
-        private void tmrPoll_Tick(object? sender, EventArgs e)
+        // Adds Event Log and Command Log buttons to the sidebar.
+        private void InitializeLogNavigation()
         {
-            tmrPoll.Stop();
-            try
+            btnNavEventLog = new Button
             {
-                monitor.Poll();
-                RefreshDashboard(false);
+                BackColor = NavNormal,
+                FlatStyle = btnNavSettings.FlatStyle,
+                Font = btnNavSettings.Font,
+                ForeColor = btnNavSettings.ForeColor,
+                Margin = btnNavSettings.Margin,
+                Padding = btnNavSettings.Padding,
+                Size = btnNavSettings.Size,
+                Text = "Event Log",
+                TextAlign = btnNavSettings.TextAlign,
+                UseVisualStyleBackColor = false
+            };
+
+            btnNavEventLog.FlatAppearance.BorderSize = 0;
+            btnNavEventLog.Click += btnNavEventLog_Click;
+
+            btnNavCommandLog = new Button
+            {
+                BackColor = NavNormal,
+                FlatStyle = btnNavSettings.FlatStyle,
+                Font = btnNavSettings.Font,
+                ForeColor = btnNavSettings.ForeColor,
+                Margin = btnNavSettings.Margin,
+                Padding = btnNavSettings.Padding,
+                Size = btnNavSettings.Size,
+                Text = "Command Log",
+                TextAlign = btnNavSettings.TextAlign,
+                UseVisualStyleBackColor = false
+            };
+
+            btnNavCommandLog.FlatAppearance.BorderSize = 0;
+            btnNavCommandLog.Click += btnNavCommandLog_Click;
+
+            flpNav.Controls.Add(btnNavEventLog);
+            flpNav.Controls.Add(btnNavCommandLog);
+        }
+
+
+        // Creates the Event Log and Command Log tables.
+        private void InitializeLogPages()
+        {
+            dgvEvents = new DataGridView
+            {
+                Name = "dgvEvents",
+                Dock = DockStyle.Fill,
+                ReadOnly = true,
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+                AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None,
+                BackgroundColor = Color.White,
+                BorderStyle = BorderStyle.None,
+                RowHeadersVisible = false,
+                RowTemplate = { Height = 34 },
+                DefaultCellStyle =
+        {
+            WrapMode = DataGridViewTriState.True
+        },
+                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+                MultiSelect = false,
+                Visible = false
+            };
+
+            dgvCommands = new DataGridView
+            {
+                Name = "dgvCommands",
+                Dock = DockStyle.Fill,
+                ReadOnly = true,
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+                AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None,
+                BackgroundColor = Color.White,
+                BorderStyle = BorderStyle.None,
+                RowHeadersVisible = false,
+                RowTemplate = { Height = 34 },
+                DefaultCellStyle =
+        {
+            WrapMode = DataGridViewTriState.True
+        },
+                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+                MultiSelect = false,
+                Visible = false
+            };
+
+            // Double-click a row to expand or collapse its description.
+            dgvEvents.CellDoubleClick += LogGrid_CellDoubleClick;
+            dgvCommands.CellDoubleClick += LogGrid_CellDoubleClick;
+
+            pnlPages.Controls.Add(dgvEvents);
+            pnlPages.Controls.Add(dgvCommands);
+        }
+
+
+        // Opens the Event Log page
+        private void btnNavEventLog_Click(object? sender, EventArgs e)
+        {
+            ShowPage(btnNavEventLog);
+        }
+
+        // Opens the Command Log page
+        private void btnNavCommandLog_Click(object? sender, EventArgs e)
+        {
+            ShowPage(btnNavCommandLog);
+        }
+
+
+        // Expands or collapses a log row when the user double-clicks it.
+        private void LogGrid_CellDoubleClick(object? sender, DataGridViewCellEventArgs e)
+        {
+            if (sender is not DataGridView grid || e.RowIndex < 0)
+                return;
+
+            DataGridViewRow row = grid.Rows[e.RowIndex];
+
+            // Expanded rows return to normal height.
+            if (row.Height > 40)
+            {
+                row.Height = 34;
             }
-            catch (Exception ex)
+            else
             {
-                lblDatabase.Text = $"Update failed: {ex.Message}. Monitoring will try again in 2 seconds.";
-            }
-            finally
-            {
-                tmrPoll.Start();
+                // Expand the row so the complete description is easier to read.
+                row.Height = 160;
             }
         }
 
-        private void cboRoom_SelectedIndexChanged(object? sender, EventArgs e)
+
+        // Loads the saved events into the Event Log table
+        private void RefreshEventLog()
         {
-            Room room = SelectedRoom;
-            lblRoomName.Text = room.RoomID;
-
-            BuildSensorTiles(room);
-            RefreshDashboard(true);
-
-            if (pnlSettings.Visible)
-                ShowThresholds();
+            dgvEvents.DataSource = database.GetEvents(300);
         }
+
+        // Loads the saved commands into the Command Log table
+        private void RefreshCommandLog()
+        {
+            dgvCommands.DataSource = database.GetCommands(300);
+        }
+
+        // =====================================
+        // Navigation events
+        // =====================================
 
         private void btnNavDashboard_Click(object? sender, EventArgs e)
         {
@@ -126,9 +254,14 @@ namespace HCRMS
             ShowPage(btnNavSettings);
         }
 
+        // =====================================
+        // Other events
+        // =====================================
+
         private void btnAcknowledge_Click(object? sender, EventArgs e)
         {
             List<SensorAlert> alerts = new List<SensorAlert>();
+
             foreach (ListViewItem item in lvAlerts.SelectedItems)
             {
                 if (item.Tag is SensorAlert alert)
@@ -167,10 +300,11 @@ namespace HCRMS
         }
 
         // =====================================
-        // Dashboard updates
+        // Dashboard updates and navigation
         // =====================================
 
-        // Shows the page for the clicked sidebar button and highlights that button
+        // Shows the page for the clicked sidebar button
+        // and highlights that button
         private void ShowPage(Button navButton)
         {
             tlpDashboard.Visible = navButton == btnNavDashboard;
@@ -179,13 +313,64 @@ namespace HCRMS
             lblHistoricalDataPage.Visible = navButton == btnNavHistoricalData;
             pnlSettings.Visible = navButton == btnNavSettings;
 
-            Button[] navButtons = { btnNavDashboard, btnNavControls, btnNavAlarmHistory, btnNavHistoricalData, btnNavSettings };
+            dgvEvents.Visible = navButton == btnNavEventLog;
+            dgvCommands.Visible = navButton == btnNavCommandLog;
+
+            Button[] navButtons =
+            {
+                btnNavDashboard,
+                btnNavControls,
+                btnNavAlarmHistory,
+                btnNavHistoricalData,
+                btnNavSettings,
+                btnNavEventLog,
+                btnNavCommandLog
+            };
+
             foreach (Button button in navButtons)
             {
                 button.BackColor = button == navButton ? NavSelected : NavNormal;
             }
 
             RefreshAlarmHistory(true);
+
+            if (dgvEvents.Visible)
+                RefreshEventLog();
+
+            if (dgvCommands.Visible)
+                RefreshCommandLog();
+
+            if (pnlSettings.Visible)
+                ShowThresholds();
+        }
+
+        // Reads new values every 2 seconds (NFR-01)
+        private void tmrPoll_Tick(object? sender, EventArgs e)
+        {
+            tmrPoll.Stop();
+
+            try
+            {
+                monitor.Poll();
+                RefreshDashboard(false);
+            }
+            catch (Exception ex)
+            {
+                lblDatabase.Text = $"Update failed: {ex.Message}. Monitoring will try again in 2 seconds.";
+            }
+            finally
+            {
+                tmrPoll.Start();
+            }
+        }
+
+        private void cboRoom_SelectedIndexChanged(object? sender, EventArgs e)
+        {
+            Room room = SelectedRoom;
+            lblRoomName.Text = room.RoomID;
+
+            BuildSensorTiles(room);
+            RefreshDashboard(true);
 
             if (pnlSettings.Visible)
                 ShowThresholds();
@@ -195,19 +380,26 @@ namespace HCRMS
         // Alarm History page
         // =====================================
 
-        // Hides the raw true/false column; the Status column shows it instead, as the last column
-        private void dgvAlarms_DataBindingComplete(object? sender, DataGridViewBindingCompleteEventArgs e)
+        // Hides the raw true/false column; the Status column shows it instead
+        private void dgvAlarms_DataBindingComplete(
+            object? sender,
+            DataGridViewBindingCompleteEventArgs e)
         {
             if (dgvAlarms.Columns.Contains("Acknowledged"))
                 dgvAlarms.Columns["Acknowledged"]!.Visible = false;
+
             colAckStatus.DisplayIndex = dgvAlarms.Columns.Count - 1;
         }
 
-        // Shows a green tick for acknowledged alarms, or a link-style "Acknowledge" for the rest
-        private void dgvAlarms_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
+        // Shows a green tick for acknowledged alarms,
+        // or a link-style "Acknowledge" for the rest
+        private void dgvAlarms_CellFormatting(
+            object? sender,
+            DataGridViewCellFormattingEventArgs e)
         {
             if (e.ColumnIndex != colAckStatus.Index || e.RowIndex < 0)
                 return;
+
             if (dgvAlarms.Rows[e.RowIndex].DataBoundItem is not AlarmRecord alarm)
                 return;
 
@@ -225,16 +417,20 @@ namespace HCRMS
                 acknowledgeLinkFont ??= new Font(dgvAlarms.Font, FontStyle.Underline);
                 e.CellStyle.Font = acknowledgeLinkFont;
             }
+
             e.CellStyle.SelectionForeColor = e.CellStyle.ForeColor;
             e.FormattingApplied = true;
         }
 
-        // Clicking "Acknowledge" acknowledges that alarm, even one from an earlier run (FR-07)
+        // Clicking "Acknowledge" acknowledges that alarm,
+        // even one from an earlier run (FR-07)
         private void dgvAlarms_CellClick(object? sender, DataGridViewCellEventArgs e)
         {
             if (e.ColumnIndex != colAckStatus.Index || e.RowIndex < 0)
                 return;
-            if (dgvAlarms.Rows[e.RowIndex].DataBoundItem is not AlarmRecord alarm || alarm.Acknowledged)
+
+            if (dgvAlarms.Rows[e.RowIndex].DataBoundItem is not AlarmRecord alarm ||
+                alarm.Acknowledged)
                 return;
 
             monitor.Acknowledge(alarm);
@@ -252,13 +448,18 @@ namespace HCRMS
             lblSettingsTitle.Text = $"Alarm thresholds – {room.RoomID}";
 
             dgvThresholds.Rows.Clear();
+
             foreach (Sensor sensor in room.Sensors)
             {
-                int row = dgvThresholds.Rows.Add(SensorNames.For(sensor), sensor.Unit,
-                                                 sensor.WarningLimit.ToString("0.##"),
-                                                 sensor.CriticalLimit.ToString("0.##"));
+                int row = dgvThresholds.Rows.Add(
+                    SensorNames.For(sensor),
+                    sensor.Unit,
+                    sensor.WarningLimit.ToString("0.##"),
+                    sensor.CriticalLimit.ToString("0.##"));
+
                 dgvThresholds.Rows[row].Tag = sensor;
             }
+
             lblSettingsMessage.Text = "";
         }
 
@@ -266,8 +467,11 @@ namespace HCRMS
         private void btnSaveThresholds_Click(object? sender, EventArgs e)
         {
             dgvThresholds.EndEdit();
+
             Room room = SelectedRoom;
-            List<(Sensor Sensor, double Warning, double Critical)> changes = new List<(Sensor, double, double)>();
+
+            List<(Sensor Sensor, double Warning, double Critical)> changes =
+                new List<(Sensor, double, double)>();
 
             foreach (DataGridViewRow row in dgvThresholds.Rows)
             {
@@ -275,46 +479,73 @@ namespace HCRMS
                     continue;
 
                 string name = SensorNames.For(sensor);
-                if (!double.TryParse(Convert.ToString(row.Cells[colThrWarning.Index].Value), out double warning) ||
-                    !double.TryParse(Convert.ToString(row.Cells[colThrCritical.Index].Value), out double critical))
+
+                if (!double.TryParse(
+                        Convert.ToString(row.Cells[colThrWarning.Index].Value),
+                        out double warning) ||
+                    !double.TryParse(
+                        Convert.ToString(row.Cells[colThrCritical.Index].Value),
+                        out double critical))
                 {
-                    ShowSettingsMessage($"Not saved. {name}: enter the limits as numbers.", false);
+                    ShowSettingsMessage(
+                        $"Not saved. {name}: enter the limits as numbers.",
+                        false);
                     return;
                 }
 
-                string? error = ScadaMonitor.ValidateThreshold(sensor, warning, critical);
+                string? error = ScadaMonitor.ValidateThreshold(
+                    sensor, warning, critical);
+
                 if (error != null)
                 {
                     ShowSettingsMessage($"Not saved. {error}", false);
                     return;
                 }
+
                 changes.Add((sensor, warning, critical));
             }
 
             foreach (var change in changes)
             {
-                if (change.Sensor.WarningLimit != change.Warning || change.Sensor.CriticalLimit != change.Critical)
-                    monitor.SetThreshold(room, change.Sensor, change.Warning, change.Critical);
+                if (change.Sensor.WarningLimit != change.Warning ||
+                    change.Sensor.CriticalLimit != change.Critical)
+                {
+                    monitor.SetThreshold(
+                        room,
+                        change.Sensor,
+                        change.Warning,
+                        change.Critical);
+                }
             }
 
-            ShowSettingsMessage($"Saved. New readings in {room.RoomID} now use these limits.", true);
+            ShowSettingsMessage(
+                $"Saved. New readings in {room.RoomID} now use these limits.",
+                true);
         }
 
         private void ShowSettingsMessage(string text, bool success)
         {
-            lblSettingsMessage.ForeColor = success ? Color.FromArgb(46, 125, 50) : Color.DarkRed;
+            lblSettingsMessage.ForeColor =
+                success ? Color.FromArgb(46, 125, 50) : Color.DarkRed;
+
             lblSettingsMessage.Text = text;
         }
+
+        // =====================================
+        // Dashboard display
+        // =====================================
 
         // Creates one tile for each sensor in the room
         private void BuildSensorTiles(Room room)
         {
             tlpSensors.SuspendLayout();
             tlpSensors.Controls.Clear();
+
             foreach (SensorTile oldTile in tiles)
             {
                 oldTile.Dispose();
             }
+
             tiles.Clear();
 
             foreach (Sensor sensor in room.Sensors)
@@ -323,6 +554,7 @@ namespace HCRMS
                 tiles.Add(tile);
                 tlpSensors.Controls.Add(tile);
             }
+
             tlpSensors.ResumeLayout(true);
         }
 
@@ -341,11 +573,13 @@ namespace HCRMS
             UpdateStatusBar();
         }
 
-        // Lists all unacknowledged alerts: Critical first, then Failed, then Warning
+        // Lists all unacknowledged alerts:
+        // Critical first, then Failed, then Warning
         private void UpdateAlertList()
         {
             // Keep the user's selection when the list is rebuilt
             HashSet<SensorAlert> selected = new HashSet<SensorAlert>();
+
             foreach (ListViewItem item in lvAlerts.SelectedItems)
             {
                 if (item.Tag is SensorAlert alert)
@@ -359,6 +593,7 @@ namespace HCRMS
 
             lvAlerts.BeginUpdate();
             lvAlerts.Items.Clear();
+
             foreach (SensorAlert alert in ordered)
             {
                 ListViewItem item = new ListViewItem(new[]
@@ -369,10 +604,12 @@ namespace HCRMS
                     alert.ValueText,
                     StatusStyle.For(alert.Level).Label
                 });
+
                 item.Tag = alert;
                 lvAlerts.Items.Add(item);
                 item.Selected = selected.Contains(alert);
             }
+
             lvAlerts.EndUpdate();
 
             btnAcknowledge.Enabled = ordered.Count > 0;
@@ -393,9 +630,13 @@ namespace HCRMS
             }
 
             // The room's alarm (P15) sounds until its critical alerts are acknowledged
-            string alarm = monitor.Alarms.GetAlarmController(newest.RoomID).IsOn ? "   ·   Room alarm sounding" : "";
+            string alarm = monitor.Alarms
+                .GetAlarmController(newest.RoomID)
+                .IsOn ? "   ·   Room alarm sounding" : "";
+
             lblCriticalBanner.Text =
                 $"CRITICAL:  {newest.RoomID} – {newest.SensorName} {newest.ValueText} at {newest.Timestamp:HH:mm:ss}{alarm}";
+
             lblCriticalBanner.Visible = true;
         }
 
@@ -407,8 +648,11 @@ namespace HCRMS
 
             string roomId = SelectedRoom.RoomID;
             List<AlarmRecord> alarms = database.GetAlarms(roomId, 300);
+
             int acknowledged = alarms.Count(a => a.Acknowledged);
-            string key = $"{roomId}|{alarms.FirstOrDefault()?.AlarmID}|{alarms.Count}|{acknowledged}";
+
+            string key =
+                $"{roomId}|{alarms.FirstOrDefault()?.AlarmID}|{alarms.Count}|{acknowledged}";
 
             if (force || key != lastAlarmsKey)
             {
