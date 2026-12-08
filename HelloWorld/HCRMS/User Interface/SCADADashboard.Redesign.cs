@@ -40,11 +40,6 @@ namespace HCRMS
         private readonly List<PillButton> alarmRoomPills = new List<PillButton>();
         private readonly List<PillButton> alarmLevelPills = new List<PillButton>();
 
-        // Recent readings for the sparklines on the sensor cards
-        private const int SparkPoints = 30;
-        private readonly Dictionary<(string RoomID, string DeviceID), List<double>> sparkHistory =
-            new Dictionary<(string, string), List<double>>();
-
         // Where the readings come from, shown in the status bar
         private string sourceDescription = "";
 
@@ -299,9 +294,10 @@ namespace HCRMS
             lblRoomStatus = new SegmentLabel { Dock = DockStyle.Fill };
             statusCard.Controls.Add(lblRoomStatus);
 
-            // Sensor cards
+            // Sensor cards: 3 per row, or 2 per row when the window is narrow
             tlpSensors.BackColor = Theme.Canvas;
             tlpSensors.Margin = new Padding(0);
+            tlpSensors.Resize += (_, _) => LayoutSensorGrid();
 
             // Equipment summary under the sensor cards
             CardPanel equipmentCard = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 16, 0), Padding = new Padding(16, 0, 16, 0) };
@@ -315,7 +311,58 @@ namespace HCRMS
             tlpDashboard.Controls.Add(alertsCard, 1, 1);
             tlpDashboard.SetRowSpan(alertsCard, 2);
             tlpDashboard.Controls.Add(equipmentCard, 0, 2);
+
+            // Alerts column: about a third of the width, but never too narrow for its buttons
+            tlpDashboard.ColumnStyles.Clear();
+            tlpDashboard.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            tlpDashboard.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 380F));
+            tlpDashboard.Resize += (_, _) =>
+            {
+                float dpi = DeviceDpi / 96f;
+                float alertsWidth = Math.Clamp(tlpDashboard.Width * 0.34f, 360 * dpi, 560 * dpi);
+                tlpDashboard.ColumnStyles[1].Width = alertsWidth;
+            };
             tlpDashboard.ResumeLayout(true);
+        }
+
+        // Picks 2, 3 or 4 columns, whichever gives the seven cards the most room
+        // for the window's current shape, so they never get cramped
+        private void LayoutSensorGrid()
+        {
+            float dpi = DeviceDpi / 96f;
+            int width = tlpSensors.ClientSize.Width;
+            int height = tlpSensors.ClientSize.Height;
+            if (width <= 0 || height <= 0)
+                return;
+
+            int columns = 3;
+            double best = 0;
+            foreach (int option in new[] { 3, 2, 4 })
+            {
+                int optionRows = (int)Math.Ceiling(7 / (double)option);
+                double fit = Math.Min(width / (double)option / (230 * dpi), height / (double)optionRows / (150 * dpi));
+                if (fit > best + 0.02)
+                {
+                    best = fit;
+                    columns = option;
+                }
+            }
+
+            if (tlpSensors.ColumnCount == columns)
+                return;
+
+            int rows = (int)Math.Ceiling(7 / (double)columns);
+
+            tlpSensors.SuspendLayout();
+            tlpSensors.ColumnStyles.Clear();
+            tlpSensors.RowStyles.Clear();
+            tlpSensors.ColumnCount = columns;
+            tlpSensors.RowCount = rows;
+            for (int i = 0; i < columns; i++)
+                tlpSensors.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / columns));
+            for (int i = 0; i < rows; i++)
+                tlpSensors.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / rows));
+            tlpSensors.ResumeLayout(true);
         }
 
         // Active alerts for all rooms, with a count and acknowledge buttons
@@ -376,7 +423,7 @@ namespace HCRMS
             lblNoAlerts = new Label
             {
                 Dock = DockStyle.Fill,
-                Text = "✓  No active alerts in any room",
+                Text = "No active alerts in any room",
                 TextAlign = ContentAlignment.MiddleCenter,
                 Font = Theme.Font(10F),
                 ForeColor = Theme.MutedText,
@@ -502,7 +549,7 @@ namespace HCRMS
             using (Pen line = new Pen(Color.FromArgb(230, 237, 240)))
                 g.DrawLine(line, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
 
-            // Status column: coloured badge with its text label
+            // Status column: tinted pill with the status text
             if (e.ColumnIndex == colLevel.Index && e.Item.Tag is SensorAlert alert)
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -512,9 +559,9 @@ namespace HCRMS
                 RectangleF pill = new RectangleF(e.Bounds.Left + 6, e.Bounds.Top + (e.Bounds.Height - size.Height - 6) / 2f,
                                                  size.Width + 12, size.Height + 6);
                 using GraphicsPath path = Theme.RoundedRect(pill, pill.Height / 2);
-                using Brush fill = new SolidBrush(Theme.ForStatus(alert.Level));
+                using Brush fill = new SolidBrush(Theme.Tint(Theme.ForStatus(alert.Level)));
                 g.FillPath(fill, path);
-                TextRenderer.DrawText(g, text, font, Rectangle.Round(pill), Color.White,
+                TextRenderer.DrawText(g, text, font, Rectangle.Round(pill), Theme.ForStatus(alert.Level),
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 return;
             }
@@ -535,7 +582,7 @@ namespace HCRMS
             btnAcknowledgeAll.Enabled = count > 0;
         }
 
-        // "Room Status: NORMAL • 7 of 7 sensors reporting • 0 active alerts in ICU-01"
+        // "Room Status: NORMAL · 7 of 7 sensors reporting · 0 active alerts in ICU-01"
         private void UpdateRoomStatus(Room room)
         {
             string status = "Normal";
@@ -552,11 +599,11 @@ namespace HCRMS
             lblRoomStatus.SetSegments(
                 ("Room Status:  ", Theme.Text, false),
                 (StatusStyle.For(status).Label, Theme.ForStatus(status), true),
-                ($"     •     {reporting} of {room.Sensors.Count} sensors reporting     •     ", Theme.Text, false),
+                ($"   ·   {reporting} of {room.Sensors.Count} sensors reporting   ·   ", Theme.Text, false),
                 ($"{alerts} active alert{(alerts == 1 ? "" : "s")} in {room.RoomID}", alerts > 0 ? Theme.Critical : Theme.Text, alerts > 0));
         }
 
-        // "HVAC: ON (22 °C) • Ventilation: ON (60%) • Humidifier: OFF • Dehumidifier: OFF"
+        // "HVAC: ON (22 °C) · Ventilation: ON (60%) · Humidifier: OFF · Dehumidifier: OFF"
         private void UpdateEquipmentSummary(Room room)
         {
             (string, Color, bool) State(bool on, string detail) =>
@@ -565,43 +612,12 @@ namespace HCRMS
             lblEquipment.SetSegments(
                 ("HVAC: ", Theme.Text, false),
                 State(room.HVAC.IsOn, $" ({room.HVAC.TemperatureSetpoint:0.#} °C)"),
-                ("     •     Ventilation: ", Theme.Text, false),
+                ("   ·   Ventilation: ", Theme.Text, false),
                 State(room.Ventilation.IsOn, $" ({room.Ventilation.FanSpeed}%)"),
-                ("     •     Humidifier: ", Theme.Text, false),
+                ("   ·   Humidifier: ", Theme.Text, false),
                 State(room.Humidifier.IsOn, ""),
-                ("     •     Dehumidifier: ", Theme.Text, false),
+                ("   ·   Dehumidifier: ", Theme.Text, false),
                 State(room.Dehumidifier.IsOn, ""));
-        }
-
-        // Remembers the last readings of every sensor for the sparklines
-        private void RecordSparklines()
-        {
-            foreach (Room room in monitor.Rooms)
-            {
-                foreach (Sensor sensor in room.Sensors)
-                {
-                    if (sensor.Status == "Failed" || !double.IsFinite(sensor.CurrentValue))
-                        continue;
-
-                    var key = (room.RoomID, sensor.DeviceID);
-                    if (!sparkHistory.TryGetValue(key, out List<double>? values))
-                    {
-                        values = new List<double>();
-                        sparkHistory[key] = values;
-                    }
-
-                    values.Add(sensor.CurrentValue);
-                    if (values.Count > SparkPoints)
-                        values.RemoveAt(0);
-                }
-            }
-        }
-
-        private IReadOnlyList<double> SparkFor(Room room, Sensor sensor)
-        {
-            return sparkHistory.TryGetValue((room.RoomID, sensor.DeviceID), out List<double>? values)
-                ? values.ToArray()
-                : Array.Empty<double>();
         }
 
         // =====================================

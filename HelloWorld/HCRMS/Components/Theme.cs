@@ -51,13 +51,23 @@ namespace HCRMS
         public static string BadgeText(string status)
         {
             if (status == "Normal")
-                return "✓ NORMAL";
+                return "NORMAL";
             else if (status == "Warning")
-                return "▲ WARNING";
+                return "WARNING";
             else if (status == "Critical")
-                return "✖ CRITICAL";
+                return "CRITICAL";
             else
-                return "— FAILED";
+                return "FAILED";
+        }
+
+        // Very light version of a colour, used behind status text
+        public static Color Tint(Color colour)
+        {
+            const double strength = 0.13;
+            return Color.FromArgb(
+                (int)(colour.R * strength + 255 * (1 - strength)),
+                (int)(colour.G * strength + 255 * (1 - strength)),
+                (int)(colour.B * strength + 255 * (1 - strength)));
         }
 
         // Rectangle with rounded corners for cards, pills and badges

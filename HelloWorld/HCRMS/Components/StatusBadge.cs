@@ -3,7 +3,7 @@ using System.Drawing.Drawing2D;
 
 namespace HCRMS
 {
-    // Small coloured label with the status text, for example "✓ NORMAL"
+    // Small tinted label with the status text, for example "NORMAL"
     internal class StatusBadge : Control
     {
         private string status = "Normal";
@@ -40,10 +40,10 @@ namespace HCRMS
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(BackColor);
 
-            using GraphicsPath path = Theme.RoundedRect(new RectangleF(0, 0, Width - 1, Height - 1), 6);
-            using Brush brush = new SolidBrush(Theme.ForStatus(status));
+            using GraphicsPath path = Theme.RoundedRect(new RectangleF(0, 0, Width - 1, Height - 1), (Height - 1) / 2f);
+            using Brush brush = new SolidBrush(Theme.Tint(Theme.ForStatus(status)));
             g.FillPath(brush, path);
-            TextRenderer.DrawText(g, Text, Font, ClientRectangle, Color.White,
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, Theme.ForStatus(status),
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
     }
