@@ -630,7 +630,27 @@ namespace HCRMS
                     controllers.SetDehumidifier(room, !room.Dehumidifier.IsOn);
                     BuildControlsPage();
                 }));
+            // P32 - Simulated medical equipment controls
+            foreach (MedicalEquipment equipment in room.MedicalDevices)
+            {
+                cards.Controls.Add(CreateEquipmentCard(
+                    equipment.EquipmentName,
+                    $"Simulated medical device - {equipment.DeviceID}",
+                    equipment.IsOn,
+                    () =>
+                    {
+                        if (equipment.IsOn)
+                        {
+                            equipment.TurnOff();
+                        }
+                        else
+                        {
+                            equipment.TurnOn();
+                        }
 
+                        BuildControlsPage();
+                    }));
+            }
             page.Controls.Add(title, 0, 0);
             page.Controls.Add(description, 0, 1);
             page.Controls.Add(cards, 0, 2);
