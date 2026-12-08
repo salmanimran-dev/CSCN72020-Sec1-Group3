@@ -55,7 +55,7 @@ namespace HCRMS
             colLevel = new ColumnHeader();
             btnAcknowledge = new Button();
             dgvAlarms = new DataGridView();
-            lblControlsPage = new Label();
+            lblControlsPage = new Panel();
             lblHistoricalDataPage = new Label();
             colAckStatus = new DataGridViewTextBoxColumn();
             pnlSettings = new Panel();
@@ -424,11 +424,10 @@ namespace HCRMS
             lblControlsPage.Name = "lblControlsPage";
             lblControlsPage.Padding = new Padding(24);
             lblControlsPage.TabIndex = 2;
-            lblControlsPage.Text = "Controls\n\nEquipment controls for the selected room (HVAC, ventilation fans, humidifier, dehumidifier and alarm) will appear here.\n\nComing in P18 – Integrate controllers, alerts and test.";
             lblControlsPage.Visible = false;
-            // 
+          
             // lblHistoricalDataPage
-            // 
+            
             lblHistoricalDataPage.BackColor = Color.White;
             lblHistoricalDataPage.Dock = DockStyle.Fill;
             lblHistoricalDataPage.Font = new Font("Segoe UI", 12F, FontStyle.Regular, GraphicsUnit.Point, 0);
@@ -629,7 +628,7 @@ namespace HCRMS
         private ColumnHeader colLevel;
         private Button btnAcknowledge;
         private DataGridView dgvAlarms;
-        private Label lblControlsPage;
+        private Panel lblControlsPage;
         private Label lblHistoricalDataPage;
         private DataGridViewTextBoxColumn colAckStatus;
         private Panel pnlSettings;

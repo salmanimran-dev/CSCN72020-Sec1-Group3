@@ -25,6 +25,8 @@
     <!-- P13: New manager classes -->
     <Compile Include="../HCRMS/Core/ThresholdManager.cs" Link="Core/ThresholdManager.cs" />
     <Compile Include="../HCRMS/Core/DeviceManager.cs" Link="Core/DeviceManager.cs" />
+	  <Compile Include="../HCRMS/Core/ControllerManager.cs" Link="Core/ControllerManager.cs" />
+	  
   </ItemGroup>
 
 </Project>
