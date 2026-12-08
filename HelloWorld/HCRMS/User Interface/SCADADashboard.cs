@@ -79,7 +79,6 @@ namespace HCRMS
             // Save the rooms and sensors, then read the first values
             monitor.Start();
             monitor.Poll();
-            RecordSparklines();
 
             // Selecting the first room draws the tiles
             cboRoom.SelectedIndex = 0;
@@ -374,7 +373,6 @@ namespace HCRMS
             try
             {
                 monitor.Poll();
-                RecordSparklines();
                 RefreshDashboard(false);
 
                 // Keep the trend graph up to date with the new readings
@@ -952,7 +950,7 @@ namespace HCRMS
 
             for (int i = 0; i < tiles.Count && i < room.Sensors.Count; i++)
             {
-                tiles[i].ShowSensor(room.Sensors[i], SparkFor(room, room.Sensors[i]));
+                tiles[i].ShowSensor(room.Sensors[i]);
             }
 
             UpdateRoomStatus(room);
