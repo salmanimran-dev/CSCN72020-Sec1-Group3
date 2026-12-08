@@ -8,6 +8,10 @@ namespace HCRMS.Data
     public record AlarmRecord(long AlarmID, DateTime Timestamp, string RoomID, string DeviceID,
                               double? Value, string Level, bool Acknowledged, DateTime? AcknowledgedAt);
     
+    // P19 - One saved reading, used by the Historical Data trend graph
+    // Value is null when the sensor had Failed
+    public record ReadingRecord(DateTime Timestamp, double? Value, string Status);
+
     // Stores one system event record.
     public record EventRecord(
     long EventID,
@@ -247,6 +251,20 @@ namespace HCRMS.Data
                 @"UPDATE Alarms SET Acknowledged = 1, AcknowledgedAt = $at
                   WHERE AlarmID = $id AND Acknowledged = 0;",
                 ("$at", Format(acknowledgedAt)), ("$id", alarmId)));
+        }
+
+        // P19 - Saved readings for one sensor since the given time, oldest first,
+        // so the trend graph can draw them left to right
+        public List<ReadingRecord> GetReadings(string roomId, string deviceId, DateTime since, int limit = 50000)
+        {
+            return Query(
+                @"SELECT Timestamp, Value, Status
+                  FROM Readings
+                  WHERE RoomID = $room AND DeviceID = $device AND Timestamp >= $since
+                  ORDER BY Timestamp, ReadingID LIMIT $limit;",
+                r => new ReadingRecord(
+                    Parse(r.GetString(0)), r.IsDBNull(1) ? null : r.GetDouble(1), r.GetString(2)),
+                ("$room", roomId), ("$device", deviceId), ("$since", Format(since)), ("$limit", limit));
         }
 
         // Alarm history for one room, newest first
