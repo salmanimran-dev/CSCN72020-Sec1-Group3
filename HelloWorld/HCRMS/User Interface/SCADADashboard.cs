@@ -10,8 +10,8 @@ namespace HCRMS
     public partial class SCADADashboard : Form
     {
         // Sidebar colours for the selected and unselected pages
-        private static readonly Color NavSelected = Color.FromArgb(31, 111, 178);
-        private static readonly Color NavNormal = Color.FromArgb(18, 38, 63);
+        private static readonly Color NavSelected = Theme.Secondary;
+        private static readonly Color NavNormal = Theme.Navy;
 
         // Saves readings, alarms and events to SQLite
         private readonly DatabaseManager database;
@@ -39,6 +39,9 @@ namespace HCRMS
         private DataGridView dgvEvents = null!;
         private DataGridView dgvCommands = null!;
 
+        // P19 - Historical Data page with the trend graph
+        private HistoricalDataPage historicalPage = null!;
+
         public SCADADashboard()
         {
             InitializeComponent();
@@ -54,11 +57,19 @@ namespace HCRMS
             // otherwise use the built-in simulator
             string dataFolder = Path.Combine(AppContext.BaseDirectory, "SimulatedData");
             IReadingSource source = ReadingSources.Create(dataFolder, rooms);
+            sourceDescription = source.Description;
 
             database = new DatabaseManager(DatabaseManager.DefaultDatabasePath());
             monitor = new ScadaMonitor(rooms, source, database);
             monitor.AlertRaised += Monitor_AlertRaised;
             controllers = monitor.Controllers;
+
+            // Historical Data page (P19); it shows the room picked in the header
+            historicalPage = new HistoricalDataPage(database, monitor.Rooms) { Dock = DockStyle.Fill, Visible = false };
+            pnlPages.Controls.Add(historicalPage);
+
+            // Apply the UI design guide look to every page
+            ApplyRedesign();
 
             foreach (Room room in monitor.Rooms)
             {
@@ -68,6 +79,7 @@ namespace HCRMS
             // Save the rooms and sensors, then read the first values
             monitor.Start();
             monitor.Poll();
+            RecordSparklines();
 
             // Selecting the first room draws the tiles
             cboRoom.SelectedIndex = 0;
@@ -313,13 +325,14 @@ namespace HCRMS
         private void ShowPage(Button navButton)
         {
             tlpDashboard.Visible = navButton == btnNavDashboard;
-            dgvAlarms.Visible = navButton == btnNavAlarmHistory;
+            pnlAlarmPage.Visible = navButton == btnNavAlarmHistory;
             lblControlsPage.Visible = navButton == btnNavControls;
-            lblHistoricalDataPage.Visible = navButton == btnNavHistoricalData;
+            lblHistoricalDataPage.Visible = false;
+            historicalPage.Visible = navButton == btnNavHistoricalData;
             pnlSettings.Visible = navButton == btnNavSettings;
 
-            dgvEvents.Visible = navButton == btnNavEventLog;
-            dgvCommands.Visible = navButton == btnNavCommandLog;
+            pnlEventPage.Visible = navButton == btnNavEventLog;
+            pnlCommandPage.Visible = navButton == btnNavCommandLog;
 
             Button[] navButtons =
             {
@@ -336,6 +349,7 @@ namespace HCRMS
             {
                 button.BackColor = button == navButton ? NavSelected : NavNormal;
             }
+            SelectNav(navButton);
 
             RefreshAlarmHistory(true);
 
@@ -347,6 +361,9 @@ namespace HCRMS
 
             if (pnlSettings.Visible)
                 ShowThresholds();
+
+            if (historicalPage.Visible)
+                historicalPage.RefreshTrend();
         }
 
         // Reads new values every 2 seconds (NFR-01)
@@ -357,7 +374,12 @@ namespace HCRMS
             try
             {
                 monitor.Poll();
+                RecordSparklines();
                 RefreshDashboard(false);
+
+                // Keep the trend graph up to date with the new readings
+                if (historicalPage.Visible)
+                    historicalPage.RefreshTrend();
             }
             catch (Exception ex)
             {
@@ -373,12 +395,14 @@ namespace HCRMS
         {
             Room room = SelectedRoom;
             lblRoomName.Text = room.RoomID;
+            SyncRoomPills(cboRoom.SelectedIndex);
 
             BuildSensorTiles(room);
             RefreshDashboard(true);
 
             if (pnlSettings.Visible)
                 ShowThresholds();
+            historicalPage.ShowRoom(cboRoom.SelectedIndex);
             // Refresh equipment controls when the selected room changes.
             if (lblControlsPage.Visible)
                 BuildControlsPage();
@@ -417,14 +441,14 @@ namespace HCRMS
             if (alarm.Acknowledged)
             {
                 e.Value = "✓ Acknowledged";
-                e.CellStyle!.ForeColor = Color.FromArgb(46, 125, 50);
+                e.CellStyle!.ForeColor = Theme.Normal;
                 acknowledgedFont ??= new Font(dgvAlarms.Font, FontStyle.Bold);
                 e.CellStyle.Font = acknowledgedFont;
             }
             else
             {
                 e.Value = "Acknowledge";
-                e.CellStyle!.ForeColor = Color.FromArgb(31, 111, 178);
+                e.CellStyle!.ForeColor = Theme.Primary;
                 acknowledgeLinkFont ??= new Font(dgvAlarms.Font, FontStyle.Underline);
                 e.CellStyle.Font = acknowledgeLinkFont;
             }
@@ -466,7 +490,7 @@ namespace HCRMS
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
                 RowCount = 3,
-                BackColor = Color.White
+                BackColor = Theme.Canvas
             };
 
             page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
@@ -476,20 +500,20 @@ namespace HCRMS
 
             Label title = new Label
             {
-                Text = $"Equipment Controls - {room.RoomID}",
+                Text = $"Equipment Controls – {room.RoomID}",
                 AutoSize = true,
-                Font = new Font("Segoe UI", 17F, FontStyle.Bold),
-                ForeColor = Color.FromArgb(18, 38, 63),
-                Margin = new Padding(0, 0, 0, 6)
+                Font = Theme.Font(20F, FontStyle.Bold),
+                ForeColor = Theme.Text,
+                Margin = new Padding(0, 0, 0, 2)
             };
 
             Label description = new Label
             {
                 Text = "Monitor and manage the environmental equipment in this room.",
                 AutoSize = true,
-                Font = new Font("Segoe UI", 9.5F),
-                ForeColor = Color.FromArgb(100, 110, 120),
-                Margin = new Padding(0, 0, 0, 18)
+                Font = Theme.Font(10F),
+                ForeColor = Theme.MutedText,
+                Margin = new Padding(2, 0, 0, 16)
             };
 
             FlowLayoutPanel cards = new FlowLayoutPanel
@@ -498,8 +522,8 @@ namespace HCRMS
                 AutoScroll = true,
                 WrapContents = true,
                 FlowDirection = FlowDirection.LeftToRight,
-                BackColor = Color.White,
-                Padding = new Padding(0, 4, 8, 8)
+                BackColor = Theme.Canvas,
+                Padding = new Padding(0)
             };
 
             // HVAC controls
@@ -529,6 +553,9 @@ namespace HCRMS
                         "HVAC",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Information);
+
+                    // Show the controller's new state on its card
+                    BuildControlsPage();
                 }
                 catch (Exception ex)
                 {
@@ -547,7 +574,7 @@ namespace HCRMS
 
             cards.Controls.Add(CreateEquipmentCard(
                 "HVAC System",
-                "Controls the room heating and cooling system.",
+                $"Heating and cooling.  Current setpoint: {room.HVAC.TemperatureSetpoint:0.0} °C",
                 room.HVAC.IsOn,
                 () =>
                 {
@@ -582,6 +609,9 @@ namespace HCRMS
                         "Ventilation",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Information);
+
+                    // Show the controller's new state on its card
+                    BuildControlsPage();
                 }
                 catch (Exception ex)
                 {
@@ -600,7 +630,7 @@ namespace HCRMS
 
             cards.Controls.Add(CreateEquipmentCard(
                 "Ventilation System",
-                "Controls room air circulation and ventilation.",
+                $"Air circulation.  Current fan speed: {room.Ventilation.FanSpeed}%",
                 room.Ventilation.IsOn,
                 () =>
                 {
@@ -655,6 +685,19 @@ namespace HCRMS
             page.Controls.Add(description, 0, 1);
             page.Controls.Add(cards, 0, 2);
 
+            // Two cards per row (design guide section 08)
+            void SizeCards()
+            {
+                int width = (cards.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 16) / 2;
+                foreach (Control card in cards.Controls)
+                {
+                    card.Width = Math.Max(width, 320);
+                }
+            }
+
+            cards.Resize += (_, _) => SizeCards();
+            SizeCards();
+
             lblControlsPage.Controls.Add(page);
             lblControlsPage.ResumeLayout(true);
         }
@@ -667,22 +710,21 @@ namespace HCRMS
             Action toggleAction,
             params Control[] extraControls)
         {
-            Panel card = new Panel
+            CardPanel card = new CardPanel
             {
                 Width = 470,
-                Height = 220,
-                BackColor = Color.FromArgb(250, 252, 254),
-                BorderStyle = BorderStyle.FixedSingle,
+                Height = 200,
                 Padding = new Padding(16),
-                Margin = new Padding(0, 0, 18, 18)
+                Margin = new Padding(0, 0, 16, 16)
             };
 
             Label title = new Label
             {
                 Text = equipmentName,
                 AutoSize = true,
-                Font = new Font("Segoe UI", 12F, FontStyle.Bold),
-                ForeColor = Color.FromArgb(18, 38, 63),
+                Font = Theme.Font(13F, FontStyle.Bold),
+                ForeColor = Theme.Text,
+                BackColor = Theme.Surface,
                 Location = new Point(16, 14)
             };
 
@@ -690,8 +732,9 @@ namespace HCRMS
             {
                 Text = description,
                 AutoSize = true,
-                Font = new Font("Segoe UI", 9F),
-                ForeColor = Color.FromArgb(100, 110, 120),
+                Font = Theme.Font(9.5F),
+                ForeColor = Theme.MutedText,
+                BackColor = Theme.Surface,
                 Location = new Point(16, 43)
             };
 
@@ -699,17 +742,20 @@ namespace HCRMS
             {
                 Text = isOn ? "● ON" : "● OFF",
                 AutoSize = true,
-                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
-                ForeColor = isOn
-                    ? Color.FromArgb(46, 125, 50)
-                    : Color.FromArgb(117, 117, 117),
-                Location = new Point(16, 78)
+                Font = Theme.Font(10F, FontStyle.Bold),
+                ForeColor = isOn ? Theme.Normal : Theme.MutedText,
+                BackColor = Theme.Surface,
+                Location = new Point(16, 74)
             };
 
             Button toggleButton = CreateControlButton(
                 isOn ? "Turn Off" : "Turn On");
 
-            toggleButton.Location = new Point(16, 108);
+            // Turning on is the main action; turning off is a secondary one
+            if (isOn)
+                Theme.StyleSecondary(toggleButton);
+
+            toggleButton.Location = new Point(16, 102);
             toggleButton.Click += (sender, e) => toggleAction();
 
             card.Controls.Add(title);
@@ -717,7 +763,7 @@ namespace HCRMS
             card.Controls.Add(status);
             card.Controls.Add(toggleButton);
 
-            int nextY = 153;
+            int nextY = 148;
 
             foreach (Control control in extraControls)
             {
@@ -740,6 +786,7 @@ namespace HCRMS
                 AutoSize = true,
                 WrapContents = false,
                 FlowDirection = FlowDirection.LeftToRight,
+                BackColor = Theme.Surface,
                 Margin = new Padding(0),
                 Padding = new Padding(0)
             };
@@ -748,8 +795,9 @@ namespace HCRMS
             {
                 Text = labelText,
                 AutoSize = true,
-                Font = new Font("Segoe UI", 9F),
-                ForeColor = Color.FromArgb(18, 38, 63),
+                Font = Theme.Font(10F),
+                ForeColor = Theme.Text,
+                BackColor = Theme.Surface,
                 Margin = new Padding(0, 7, 10, 0)
             };
 
@@ -762,22 +810,16 @@ namespace HCRMS
             return row;
         }
 
-        // Creates a consistent blue action button.
+        // Creates a consistent primary action button (design guide colours).
         private Button CreateControlButton(string buttonText)
         {
             Button button = new Button
             {
                 Text = buttonText,
-                AutoSize = true,
-                BackColor = Color.FromArgb(31, 111, 178),
-                ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-                Padding = new Padding(12, 4, 12, 4),
-                Cursor = Cursors.Hand
+                AutoSize = true
             };
 
-            button.FlatAppearance.BorderSize = 0;
+            Theme.StylePrimary(button);
 
             return button;
         }
@@ -872,7 +914,7 @@ namespace HCRMS
         private void ShowSettingsMessage(string text, bool success)
         {
             lblSettingsMessage.ForeColor =
-                success ? Color.FromArgb(46, 125, 50) : Color.DarkRed;
+                success ? Theme.Normal : Theme.Critical;
 
             lblSettingsMessage.Text = text;
         }
@@ -910,8 +952,11 @@ namespace HCRMS
 
             for (int i = 0; i < tiles.Count && i < room.Sensors.Count; i++)
             {
-                tiles[i].ShowSensor(room.Sensors[i]);
+                tiles[i].ShowSensor(room.Sensors[i], SparkFor(room, room.Sensors[i]));
             }
+
+            UpdateRoomStatus(room);
+            UpdateEquipmentSummary(room);
 
             UpdateAlertList();
             UpdateCriticalBanner();
@@ -959,6 +1004,7 @@ namespace HCRMS
             lvAlerts.EndUpdate();
 
             btnAcknowledge.Enabled = ordered.Count > 0;
+            UpdateAlertCount(ordered.Count);
         }
 
         // Shows critical alerts in red at the top of the screen (UR-02)
@@ -981,7 +1027,7 @@ namespace HCRMS
                 .IsOn ? "   ·   Room alarm sounding" : "";
 
             lblCriticalBanner.Text =
-                $"CRITICAL:  {newest.RoomID} – {newest.SensorName} {newest.ValueText} at {newest.Timestamp:HH:mm:ss}{alarm}";
+                $"⚠   CRITICAL:  {newest.RoomID} – {newest.SensorName} {newest.ValueText} at {newest.Timestamp:HH:mm:ss}{alarm}";
 
             lblCriticalBanner.Visible = true;
         }
@@ -992,13 +1038,22 @@ namespace HCRMS
             if (!dgvAlarms.Visible)
                 return;
 
-            string roomId = SelectedRoom.RoomID;
-            List<AlarmRecord> alarms = database.GetAlarms(roomId, 300);
+            // Room filter: one room, or all rooms newest first (UI redesign)
+            string roomId = alarmRoomIndex < 0 ? "All" : monitor.Rooms[alarmRoomIndex].RoomID;
+            List<AlarmRecord> alarms = alarmRoomIndex < 0
+                ? monitor.Rooms.SelectMany(r => database.GetAlarms(r.RoomID, 300))
+                      .OrderByDescending(a => a.Timestamp).ThenByDescending(a => a.AlarmID)
+                      .Take(300).ToList()
+                : database.GetAlarms(roomId, 300);
+
+            // Severity filter
+            if (alarmLevelFilter != "All")
+                alarms = alarms.Where(a => a.Level == alarmLevelFilter).ToList();
 
             int acknowledged = alarms.Count(a => a.Acknowledged);
 
             string key =
-                $"{roomId}|{alarms.FirstOrDefault()?.AlarmID}|{alarms.Count}|{acknowledged}";
+                $"{roomId}|{alarmLevelFilter}|{alarms.FirstOrDefault()?.AlarmID}|{alarms.Count}|{acknowledged}";
 
             if (force || key != lastAlarmsKey)
             {
@@ -1012,21 +1067,23 @@ namespace HCRMS
         {
             if (database.PendingWriteCount > 0)
             {
-                lblDatabase.ForeColor = Color.DarkRed;
+                lblDatabase.ForeColor = Theme.Critical;
                 lblDatabase.Text =
                     $"Database unavailable – {database.PendingWriteCount} record(s) are kept in memory " +
                     "and will be saved automatically when it is available again.";
             }
             else if (database.LastError != null)
             {
-                lblDatabase.ForeColor = Color.DarkRed;
+                lblDatabase.ForeColor = Theme.Critical;
                 lblDatabase.Text = $"Database problem: {database.LastError}";
             }
             else
             {
-                lblDatabase.ForeColor = SystemColors.ControlText;
-                lblDatabase.Text = $"Saving to {database.DatabasePath}";
+                lblDatabase.ForeColor = Theme.MutedText;
+                lblDatabase.Text = $"Connected to SQLite local database: {database.DatabasePath}   •   Mode: {sourceDescription}";
             }
+
+            UpdateConnectionStatus(database.PendingWriteCount == 0 && database.LastError == null);
         }
     }
 }

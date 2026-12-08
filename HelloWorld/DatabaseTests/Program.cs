@@ -54,7 +54,7 @@ try
     monitor.Start();
 
     Check("Rooms saved", Count(dbPath, "SELECT COUNT(*) FROM Rooms") == 3);
-    Check("Devices saved (3 rooms x 7 sensors + 1 alarm)", Count(dbPath, "SELECT COUNT(*) FROM Devices") == 24);
+    Check("Devices saved (3 rooms x 7 sensors + 1 alarm + 4 controllers)", Count(dbPath, "SELECT COUNT(*) FROM Devices") == 36);
     Check("Default thresholds saved", Count(dbPath, "SELECT COUNT(*) FROM Thresholds") == 21);
     Check("Start-up event logged", Count(dbPath, "SELECT COUNT(*) FROM Events WHERE EventType = 'SystemStart'") == 1);
 
@@ -170,6 +170,17 @@ try
     Check("Failed alert raised", raised.Last().Level == "Failed" && raised.Last().Value == null);
     Check("Failed reading saved without a value",
         Count(dbPath, "SELECT COUNT(*) FROM Readings WHERE DeviceID = 'HUM-01' AND Status = 'Failed' AND Value IS NULL") == 1);
+
+    // P19: the trend graph reads one sensor's saved readings, oldest first
+    List<ReadingRecord> icuTempTrend = db.GetReadings("ICU-01", "TEMP-01", DateTime.Now.AddMinutes(-5));
+    Check("Trend returns every reading for one sensor", icuTempTrend.Count == 5);
+    Check("Trend readings are oldest first",
+        icuTempTrend.First().Value == 22.0 && icuTempTrend.Zip(icuTempTrend.Skip(1)).All(pair => pair.First.Timestamp <= pair.Second.Timestamp));
+    Check("Trend includes the critical reading", icuTempTrend.Any(r => r.Value == 32.0 && r.Status == "Critical"));
+    Check("Trend keeps the failed reading as a gap",
+        db.GetReadings("ICU-01", "HUM-01", DateTime.Now.AddMinutes(-5)).Last() is { Value: null, Status: "Failed" });
+    Check("Trend only returns readings in the time range",
+        db.GetReadings("ICU-01", "TEMP-01", DateTime.Now.AddMinutes(1)).Count == 0);
 
     // Test acknowledging an active alarm and saving the acknowledgement.
     SensorAlert criticalAlert = raised[1];
