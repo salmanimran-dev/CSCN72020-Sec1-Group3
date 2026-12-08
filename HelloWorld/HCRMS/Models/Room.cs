@@ -1,5 +1,4 @@
-﻿
-using HCRMS.Models;
+﻿using HCRMS.Models;
 using System.Collections.Generic;
 
 namespace HCRMS
@@ -17,6 +16,9 @@ namespace HCRMS
         public HumidifierController Humidifier { get; set; }
         public DehumidifierController Dehumidifier { get; set; }
 
+        // P32 - Medical equipment management
+        public List<MedicalEquipment> MedicalDevices { get; set; }
+
         public Room(string id, string type)
         {
             RoomID = id;
@@ -24,11 +26,19 @@ namespace HCRMS
 
             Sensors = new List<Sensor>();
 
-            // Each room receives its own independent controllers.
+            // Existing environmental controllers
             HVAC = new HVACController("HVAC-01");
             Ventilation = new VentilationFanController("FAN-01");
             Humidifier = new HumidifierController("HUMID-CTRL-01");
             Dehumidifier = new DehumidifierController("DEHUMID-CTRL-01");
+
+            // P32 - Simulated medical equipment
+            MedicalDevices = new List<MedicalEquipment>
+            {
+                new MedicalEquipment(id + "-VENT-01", "Medical Ventilator"),
+                new MedicalEquipment(id + "-MON-01", "Patient Monitor"),
+                new MedicalEquipment(id + "-PUMP-01", "Infusion Pump")
+            };
         }
     }
 }
