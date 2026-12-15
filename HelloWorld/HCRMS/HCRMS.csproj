@@ -15,6 +15,16 @@
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.12" />
   </ItemGroup>
 
+  <!-- Figma redesign: demo access codes for the sign-in screen (stored as SHA-256 hashes) -->
+  <ItemGroup>
+    <None Update="access-codes.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Figma redesign: sign-in header background (the Figma photo under its navy overlay), built into the app -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\signin-background.jpg" LogicalName="HCRMS.SigninBackground.jpg" />
+  </ItemGroup>
+
   <!-- Optional simulated data files (IR-03). If none exist, the built-in simulator is used. -->
   <ItemGroup>
     <None Update="SimulatedData\**\*.csv" CopyToOutputDirectory="PreserveNewest" />

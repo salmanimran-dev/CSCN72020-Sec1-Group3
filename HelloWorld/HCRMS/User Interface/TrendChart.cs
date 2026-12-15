@@ -1,281 +1,279 @@
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using HCRMS.Core;
 using HCRMS.Data;
 
 namespace HCRMS
 {
-    // One dashed limit line on the trend graph, such as the warning or critical limit.
-    // Zone shades the danger side of a critical limit: 1 above it, -1 below it, 0 none.
-    internal readonly struct LimitLine
-    {
-        public double Value { get; }
-        public Color Colour { get; }
-        public string Label { get; }
-        public int Zone { get; }
+    // A shaded value band on the trend graph (Figma: warning band and critical band)
+    internal readonly record struct ChartBand(double From, double To, Color Colour);
 
-        public LimitLine(double value, Color colour, string label, int zone)
-        {
-            Value = value;
-            Colour = colour;
-            Label = label;
-            Zone = zone;
-        }
-    }
-
-    // P19 - Trend graph for the Historical Data page (FR-06)
-    // Draws one sensor's saved readings over time, with its warning and critical limits.
-    // Failed readings and gaps in the readings break the line.
+    // P19 - Trend graph for the Historical data page (FR-06), in the Figma style:
+    // a teal reading line over light warning and critical bands, with light grid lines.
+    // The line is continuous: breaks in the readings (the app was closed, or readings were
+    // missing or invalid) are bridged by a lighter dashed line marked "Estimated" in the legend.
+    // Estimated values are drawn only; they are never saved or used for alarms.
     internal class TrendChart : Control
     {
-        private static readonly Color GridColour = Color.FromArgb(230, 237, 240);
+        private static readonly Color GridColour = Color.FromArgb(0xEC, 0xF0, 0xF3);
+        internal static Color EstimatedColour => Theme.Tint(Theme.Action, 0.55);
 
-        // Space around the plot for the axis labels and the legend
-        private const int LeftMargin = 64;
-        private const int RightMargin = 16;
-        private const int TopMargin = 30;
-        private const int BottomMargin = 30;
-
-        // Readings are saved every 2 seconds, so a longer wait means the app was closed
-        // or the sensor stopped; the line is broken there instead of joined
-        private static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(10);
-
-        private IReadOnlyList<ReadingRecord> readings = new List<ReadingRecord>();
-        private IReadOnlyList<LimitLine> limits = new List<LimitLine>();
+        private List<TrendRun> runs = new List<TrendRun>();
+        private IReadOnlyList<ChartBand> bands = new List<ChartBand>();
         private DateTime from = DateTime.Now.AddMinutes(-5);
         private DateTime to = DateTime.Now;
-        private string unit = "";
+        private string? problem;
 
         public TrendChart()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                      ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             BackColor = Theme.Surface;
-            Font = new Font(Theme.FontName, 9F);
+            Font = Theme.Px(12);
+            AccessibleRole = AccessibleRole.Chart;
         }
 
-        // Replaces the readings shown and redraws the graph
-        public void SetData(IReadOnlyList<ReadingRecord> newReadings, IReadOnlyList<LimitLine> newLimits,
-                            DateTime rangeFrom, DateTime rangeTo, string newUnit)
+        // Shows new readings. minValid/maxValid reject physically impossible values.
+        public void SetData(IReadOnlyList<ReadingRecord> newReadings, IReadOnlyList<ChartBand> newBands,
+                            DateTime rangeFrom, DateTime rangeTo,
+                            double minValid = double.NegativeInfinity, double maxValid = double.PositiveInfinity)
         {
-            readings = newReadings;
-            limits = newLimits;
-            from = rangeFrom;
+            problem = null;
+            bands = newBands;
             to = rangeTo;
-            unit = newUnit;
+            runs = TrendSeries.Build(newReadings.Where(r => r.Timestamp >= rangeFrom && r.Timestamp <= rangeTo),
+                                     minValid, maxValid);
+
+            // When there is less data than the chosen range (for example, just after start-up),
+            // the time axis starts at the first reading instead of leaving the graph empty
+            DateTime? first = runs.Count > 0 ? runs[0].Points[0].Time : null;
+            from = first.HasValue && first.Value > rangeFrom && rangeTo - first.Value >= TimeSpan.FromSeconds(30)
+                ? first.Value : rangeFrom;
+
+            int real = runs.Where(r => !r.Estimated).Sum(r => r.Points.Count);
+            int bridges = runs.Count(r => r.Estimated);
+            AccessibleName = bridges == 0
+                ? $"Trend graph, {real} readings"
+                : $"Trend graph, {real} readings, {bridges} estimated section(s) where readings were missing";
             Invalidate();
         }
+
+        // Keeps the last graph on screen and shows why it could not be refreshed
+        public void ShowProblem(string message)
+        {
+            problem = message;
+            Invalidate();
+        }
+
+        private int S(float px) => Theme.Scale(this, px);
 
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             g.Clear(BackColor);
+            Rectangle plot = new Rectangle(S(40), S(8), Math.Max(Width - S(52), 10), Math.Max(Height - S(36), 10));
+            try
+            {
+                Draw(g, plot);
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException ||
+                                       ex is OverflowException || ex is ExternalException)
+            {
+                g.Clear(BackColor);
+                TextRenderer.DrawText(g, "The graph could not be drawn. It will try again with the next reading.",
+                    Theme.Px(13), plot, Theme.MutedText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
+
+            if (problem != null)
+            {
+                Size size = TextRenderer.MeasureText(problem, Theme.Px(12));
+                Rectangle note = new Rectangle(plot.Right - size.Width - S(16), plot.Top + S(4), size.Width + S(12), S(22));
+                using Brush fill = new SolidBrush(Theme.Tint(Theme.Warning, 0.12));
+                g.FillRectangle(fill, note);
+                TextRenderer.DrawText(g, problem, Theme.Px(12), note, Theme.Warning,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
+        }
+
+        private void Draw(Graphics g, Rectangle plot)
+        {
             g.SmoothingMode = SmoothingMode.AntiAlias;
-
-            Rectangle plot = new Rectangle(LeftMargin, TopMargin,
-                Math.Max(Width - LeftMargin - RightMargin, 10), Math.Max(Height - TopMargin - BottomMargin, 10));
-
-            DrawLegend(g, plot);
-
-            List<double> values = readings.Where(r => r.Value.HasValue).Select(r => r.Value!.Value).ToList();
+            List<double> values = runs.SelectMany(r => r.Points).Select(p => p.Value).ToList();
 
             if (values.Count == 0)
             {
-                TextRenderer.DrawText(g, "No readings saved for this sensor in this time range yet.", Font, plot,
+                TextRenderer.DrawText(g, "No readings saved for this sensor in this time range yet.", Theme.Px(13), plot,
                     Theme.MutedText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 return;
             }
 
-            // The Y axis covers the readings and the limit lines, with a little room above and below
-            double min = Math.Min(values.Min(), limits.Count > 0 ? limits.Min(l => l.Value) : values.Min());
-            double max = Math.Max(values.Max(), limits.Count > 0 ? limits.Max(l => l.Value) : values.Max());
-            double padding = Math.Max((max - min) * 0.1, 0.5);
+            // Y axis fits the readings, so the line always fills the graph. Bands are shaded only
+            // where they fall inside that range: a reading in the warning or critical range
+            // brings its band into view.
+            double min = values.Min();
+            double max = values.Max();
+            double padding = Math.Max((max - min) * 0.25, Math.Max(Math.Abs(max) * 0.01, 0.5));
             min -= padding;
             max += padding;
 
-            DrawZones(g, plot, min, max);
-            DrawGrid(g, plot, min, max);
-            DrawLimits(g, plot, min, max);
-            DrawReadings(g, plot, min, max);
-        }
-
-        // Small key above the graph: reading line, warning and critical limits
-        private void DrawLegend(Graphics g, Rectangle plot)
-        {
-            float x = plot.Left;
-            float y = 6;
-
-            x = DrawLegendItem(g, x, y, Theme.Primary, false, "Reading");
-            x = DrawLegendItem(g, x, y, Theme.Warning, true, "Warning limit");
-            DrawLegendItem(g, x, y, Theme.Critical, true, "Critical limit");
-        }
-
-        private float DrawLegendItem(Graphics g, float x, float y, Color colour, bool dashed, string text)
-        {
-            using Pen pen = new Pen(colour, 2f);
-            if (dashed)
-                pen.DashStyle = DashStyle.Dash;
-            g.DrawLine(pen, x, y + 8, x + 22, y + 8);
-
-            Size size = TextRenderer.MeasureText(text, Font);
-            TextRenderer.DrawText(g, text, Font, new Point((int)x + 28, (int)y), Theme.MutedText);
-            return x + 28 + size.Width + 18;
-        }
-
-        // Faint red shading on the danger side of each critical limit
-        private void DrawZones(Graphics g, Rectangle plot, double min, double max)
-        {
-            using Brush zone = new SolidBrush(Color.FromArgb(14, Theme.Critical));
-
-            foreach (LimitLine limit in limits.Where(l => l.Zone != 0))
+            // Bands
+            g.SetClip(plot);
+            foreach (ChartBand band in bands)
             {
-                float y = Math.Clamp(ToY(limit.Value, plot, min, max), plot.Top, plot.Bottom);
-                if (limit.Zone > 0)
-                    g.FillRectangle(zone, plot.Left, plot.Top, plot.Width, y - plot.Top);
-                else
-                    g.FillRectangle(zone, plot.Left, y, plot.Width, plot.Bottom - y);
+                if (band.To <= min || band.From >= max)
+                    continue;
+                float y1 = ToY(Math.Min(band.To, max), plot, min, max);
+                float y2 = ToY(Math.Max(band.From, min), plot, min, max);
+                using Brush fill = new SolidBrush(Theme.Tint(band.Colour, 0.11));
+                g.FillRectangle(fill, plot.Left, Math.Min(y1, y2), plot.Width, Math.Abs(y2 - y1));
             }
-        }
+            g.ResetClip();
 
-        // Light grid lines with values on the left and times along the bottom
-        private void DrawGrid(Graphics g, Rectangle plot, double min, double max)
-        {
-            using Pen gridPen = new Pen(GridColour);
-
+            // Grid and labels
+            using Pen grid = new Pen(GridColour);
             const int steps = 5;
             for (int i = 0; i <= steps; i++)
             {
                 double value = min + (max - min) * i / steps;
                 float y = ToY(value, plot, min, max);
-                g.DrawLine(gridPen, plot.Left, y, plot.Right, y);
-                TextRenderer.DrawText(g, $"{value:0.#} {unit}", Font,
-                    new Rectangle(0, (int)y - 10, LeftMargin - 8, 20), Theme.MutedText,
+                g.DrawLine(grid, plot.Left, y, plot.Right, y);
+                TextRenderer.DrawText(g, value.ToString(max - min > 20 ? "0" : "0.#"), Font,
+                    new Rectangle(0, (int)y - S(9), plot.Left - S(8), S(18)), Theme.MutedText,
                     TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
             }
 
-            // Show seconds for short ranges, hours and minutes for long ones
-            string timeFormat = (to - from).TotalHours > 2 ? "HH:mm" : "HH:mm:ss";
-            for (int i = 0; i <= steps; i++)
+            string format = (to - from).TotalMinutes > 10 ? "HH:mm" : "HH:mm:ss";
+            for (int i = 0; i <= 6; i++)
             {
-                DateTime time = from + TimeSpan.FromTicks((to - from).Ticks * i / steps);
-                float x = ToX(time, plot);
-                if (i > 0 && i < steps)
-                    g.DrawLine(gridPen, x, plot.Top, x, plot.Bottom);
-
-                TextFormatFlags align = i == 0 ? TextFormatFlags.Left : i == steps ? TextFormatFlags.Right : TextFormatFlags.HorizontalCenter;
-                int left = i == 0 ? (int)x : i == steps ? (int)x - 80 : (int)x - 40;
-                TextRenderer.DrawText(g, time.ToString(timeFormat), Font,
-                    new Rectangle(left, plot.Bottom + 8, 80, 20), Theme.MutedText, align);
+                float x = plot.Left + plot.Width * i / 6f;
+                DateTime time = FromX(x, plot);
+                TextFormatFlags align = i == 0 ? TextFormatFlags.Left : i == 6 ? TextFormatFlags.Right : TextFormatFlags.HorizontalCenter;
+                int left = i == 0 ? (int)x : i == 6 ? (int)x - S(80) : (int)x - S(40);
+                TextRenderer.DrawText(g, time.ToString(format), Font, new Rectangle(left, plot.Bottom + S(8), S(80), S(18)),
+                    Theme.MutedText, align);
             }
 
-            using Pen axis = new Pen(Theme.Border);
-            g.DrawLine(axis, plot.Left, plot.Bottom, plot.Right, plot.Bottom);
-        }
-
-        // Dashed warning and critical lines, each labelled at the left,
-        // away from the newest readings on the right
-        private void DrawLimits(Graphics g, Rectangle plot, double min, double max)
-        {
-            foreach (LimitLine limit in limits)
+            // Estimated bridges first (dashed, lighter), then the real readings on top
+            g.SetClip(new Rectangle(plot.Left - S(3), plot.Top - S(3), plot.Width + S(6), plot.Height + S(6)));
+            using (Pen dashed = new Pen(EstimatedColour, 2f) { DashPattern = new[] { 3f, 2.5f }, LineJoin = LineJoin.Round })
             {
-                float y = ToY(limit.Value, plot, min, max);
-                using Pen pen = new Pen(limit.Colour, 1.5f) { DashStyle = DashStyle.Dash };
-                g.DrawLine(pen, plot.Left, y, plot.Right, y);
-                TextRenderer.DrawText(g, $"{limit.Label} {limit.Value:0.##} {unit}", Font,
-                    new Point(plot.Left + 6, (int)y - 18), limit.Colour);
+                foreach (TrendRun run in runs.Where(r => r.Estimated))
+                    g.DrawLines(dashed, run.Points.Select(p => new PointF(ToX(p.Time, plot), ToY(p.Value, plot, min, max))).ToArray());
             }
-        }
-
-        // The reading line with a light fill underneath. A Failed reading (no value)
-        // or a gap in the readings breaks the line. Long ranges are averaged into one
-        // point per pixel column so the graph stays readable.
-        private void DrawReadings(Graphics g, Rectangle plot, double min, double max)
-        {
-            using Pen pen = new Pen(Theme.Primary, 2.25f) { LineJoin = LineJoin.Round };
-            using Brush fill = new SolidBrush(Color.FromArgb(28, Theme.Primary));
-            List<PointF> segment = new List<PointF>();
-            DateTime? lastTime = null;
-            PointF? latest = null;
-            double latestValue = 0;
-
-            foreach (IGrouping<int, ReadingRecord> column in readings.GroupBy(r => (int)ToX(r.Timestamp, plot)))
+            using (Pen pen = new Pen(Theme.Action, 2.25f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
             {
-                List<double> columnValues = column.Where(r => r.Value.HasValue).Select(r => r.Value!.Value).ToList();
-
-                // Start a new piece of line after a Failed reading or a gap in time
-                bool gap = lastTime.HasValue && column.First().Timestamp - lastTime.Value > MaxGap;
-                if (columnValues.Count == 0 || gap)
+                foreach (TrendRun run in runs.Where(r => !r.Estimated))
                 {
-                    DrawSegment(g, pen, fill, plot, segment);
-                    segment.Clear();
-                }
-
-                lastTime = column.Last().Timestamp;
-
-                if (columnValues.Count > 0)
-                {
-                    PointF point = new PointF(column.Key, ToY(columnValues.Average(), plot, min, max));
-                    segment.Add(point);
-                    latest = point;
-                    latestValue = columnValues.Last();
+                    PointF[] line = Thin(run.Points, plot, min, max);
+                    if (line.Length >= 2)
+                        g.DrawLines(pen, line);
+                    else if (line.Length == 1)
+                    {
+                        using Brush dot = new SolidBrush(pen.Color);
+                        g.FillEllipse(dot, line[0].X - 2.5f, line[0].Y - 2.5f, 5, 5);
+                    }
                 }
             }
-
-            DrawSegment(g, pen, fill, plot, segment);
-
-            if (latest.HasValue)
-                DrawLatest(g, plot, latest.Value, latestValue);
+            g.ResetClip();
         }
 
-        private static void DrawSegment(Graphics g, Pen pen, Brush fill, Rectangle plot, List<PointF> segment)
+        // Long ranges have more readings than pixels. Each pixel column keeps its first, lowest,
+        // highest and last reading in time order, so the line stays continuous and no peak
+        // (for example a critical spike) is averaged away.
+        private PointF[] Thin(IReadOnlyList<TrendPoint> points, Rectangle plot, double min, double max)
         {
-            if (segment.Count >= 2)
+            List<PointF> line = new List<PointF>();
+            int i = 0;
+            while (i < points.Count)
             {
-                // Fill the area between the line and the bottom of the graph
-                List<PointF> area = new List<PointF>(segment)
+                int column = (int)ToX(points[i].Time, plot);
+                int start = i;
+                while (i < points.Count && (int)ToX(points[i].Time, plot) == column)
+                    i++;
+
+                if (i - start <= 4)
                 {
-                    new PointF(segment[^1].X, plot.Bottom),
-                    new PointF(segment[0].X, plot.Bottom)
-                };
-                g.FillPolygon(fill, area.ToArray());
-                g.DrawLines(pen, segment.ToArray());
+                    for (int k = start; k < i; k++)
+                        line.Add(new PointF(ToX(points[k].Time, plot), ToY(points[k].Value, plot, min, max)));
+                    continue;
+                }
+
+                int lo = start, hi = start;
+                for (int k = start; k < i; k++)
+                {
+                    if (points[k].Value < points[lo].Value) lo = k;
+                    if (points[k].Value > points[hi].Value) hi = k;
+                }
+                foreach (int k in new[] { start, lo, hi, i - 1 }.Distinct().OrderBy(k => k))
+                    line.Add(new PointF(ToX(points[k].Time, plot), ToY(points[k].Value, plot, min, max)));
             }
-            else if (segment.Count == 1)
-            {
-                using Brush dot = new SolidBrush(pen.Color);
-                g.FillEllipse(dot, segment[0].X - 2.5f, segment[0].Y - 2.5f, 5, 5);
-            }
-        }
-
-        // Marks the newest reading with a dot and its value
-        private void DrawLatest(Graphics g, Rectangle plot, PointF point, double value)
-        {
-            using Brush white = new SolidBrush(Color.White);
-            using Brush primary = new SolidBrush(Theme.Primary);
-            g.FillEllipse(white, point.X - 6, point.Y - 6, 12, 12);
-            g.FillEllipse(primary, point.X - 4, point.Y - 4, 8, 8);
-
-            string text = $"{value:0.##} {unit}";
-            Size size = TextRenderer.MeasureText(text, Font);
-            RectangleF bubble = new RectangleF(point.X - size.Width - 18, point.Y - size.Height / 2f - 3,
-                                               size.Width + 8, size.Height + 6);
-            if (bubble.Left < plot.Left)
-                bubble.X = point.X + 10;
-
-            using GraphicsPath path = Theme.RoundedRect(bubble, 4);
-            g.FillPath(primary, path);
-            TextRenderer.DrawText(g, text, Font, Rectangle.Round(bubble), Color.White,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            return line.ToArray();
         }
 
         private float ToX(DateTime time, Rectangle plot)
         {
-            double span = Math.Max((to - from).TotalSeconds, 1);
-            double offset = Math.Clamp((time - from).TotalSeconds, 0, span);
-            return (float)(plot.Left + offset / span * plot.Width);
+            double total = Math.Max((to - from).TotalSeconds, 1);
+            double seconds = Math.Clamp((time - from).TotalSeconds, 0, total);
+            return (float)(plot.Left + seconds / total * plot.Width);
+        }
+
+        // x position back to a time, for the axis labels
+        private DateTime FromX(float x, Rectangle plot)
+        {
+            double total = Math.Max((to - from).TotalSeconds, 1);
+            return from.AddSeconds((x - plot.Left) / Math.Max(plot.Width, 1) * total);
         }
 
         private static float ToY(double value, Rectangle plot, double min, double max)
         {
             return (float)(plot.Bottom - (value - min) / (max - min) * plot.Height);
+        }
+    }
+
+    // Small key shown in the chart card header: reading line, estimated line, warning band, critical band
+    internal sealed class ChartLegend : Control
+    {
+        public ChartLegend()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+            Font = Theme.Px(12);
+            Size = new Size(320, 20);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int s(float v) => Theme.Scale(this, v);
+            (string Text, Color Colour, bool Band)[] items =
+            {
+                ("Reading", Theme.Action, false),
+                ("Estimated", TrendChart.EstimatedColour, false),
+                ("Warning band", Theme.Warning, true),
+                ("Critical band", Theme.Critical, true)
+            };
+
+            // Right-aligned, like the Figma
+            int total = items.Sum(i => s(14) + TextRenderer.MeasureText(i.Text, Font).Width + s(14));
+            int x = Width - total;
+            foreach (var item in items)
+            {
+                using Brush brush = new SolidBrush(item.Band ? Theme.Tint(item.Colour, 0.35) : item.Colour);
+                if (item.Band)
+                    g.FillRectangle(brush, x, Height / 2 - s(4), s(9), s(9));
+                else if (item.Text == "Estimated")
+                {
+                    using Pen dashed = new Pen(item.Colour, 2f) { DashPattern = new[] { 2f, 1.5f } };
+                    g.DrawLine(dashed, x - s(3), Height / 2f + 0.5f, x + s(11), Height / 2f + 0.5f);
+                }
+                else
+                    g.FillEllipse(brush, x, Height / 2 - s(4), s(8), s(8));
+                x += s(14);
+                TextRenderer.DrawText(g, item.Text, Font, new Point(x, (Height - Font.Height) / 2), Theme.MutedText);
+                x += TextRenderer.MeasureText(item.Text, Font).Width + s(14);
+            }
         }
     }
 }

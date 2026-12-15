@@ -20,6 +20,21 @@ namespace HCRMS.Core
 
         public ControllerManager Controllers { get; }
 
+        // Figma redesign - the signed-in staff member, passed to every manager so each
+        // command checks the role and logs who ran it
+        private UserSession? session;
+        public UserSession? Session
+        {
+            get { return session; }
+            set
+            {
+                session = value;
+                Controllers.Session = value;
+                Alarms.Session = value;
+                Thresholds.Session = value;
+            }
+        }
+
         public IReadOnlyList<SensorAlert> ActiveAlerts
             => Alarms.ActiveAlerts;
 
@@ -161,15 +176,28 @@ namespace HCRMS.Core
             double warningLimit,
             double criticalLimit)
         {
-            Thresholds.SetThreshold(
-                room, sensor, warningLimit, criticalLimit);
+            string details = $"Warning: {warningLimit:0.##}, Critical: {criticalLimit:0.##} {sensor.Unit}";
+            string actor = session?.RoleName ?? "HMI user";
+
+            try
+            {
+                Thresholds.SetThreshold(
+                    room, sensor, warningLimit, criticalLimit);
+            }
+            catch (Exception ex) when (ex is ArgumentException or PermissionDeniedException)
+            {
+                // Rejected changes are logged too, and the old limits stay in use
+                database.LogCommand(room.RoomID, sensor.DeviceID, "ThresholdChange",
+                    $"{details} Rejected: {ex.Message}", actor, "Failed");
+                throw;
+            }
 
             database.LogCommand(
                 room.RoomID,
                 sensor.DeviceID,
                 "ThresholdChange",
-                $"Warning: {warningLimit:0.##}, Critical: {criticalLimit:0.##} {sensor.Unit}",
-                "HMI user",
+                details,
+                actor,
                 "Success");
         }
 
