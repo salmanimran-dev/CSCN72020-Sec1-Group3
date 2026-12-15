@@ -1,0 +1,111 @@
+Summary
+  Generated on: 2026-12-15 - 3:40:39 PM
+  Coverage date: 2026-12-15 - 3:39:29 PM - 2026-12-15 - 3:40:37 PM
+  Parser: MultiReport (2x Cobertura)
+  Assemblies: 1
+  Classes: 89
+  Files: 62
+  Line coverage: 80.4%
+  Covered lines: 4597
+  Uncovered lines: 1115
+  Coverable lines: 5712
+  Total lines: 8762
+  Branch coverage: 67% (1186 of 1769)
+  Covered branches: 1186
+  Total branches: 1769
+  Method coverage: 80.4% (548 of 681)
+  Full method coverage: 69.7% (475 of 681)
+  Covered methods: 548
+  Fully covered methods: 475
+  Total methods: 681
+
+HCRMS                                     80.4%
+  HCRMS.AlarmHistoryPage                  86.3%
+  HCRMS.AppState                          98.1%
+  HCRMS.AuditLogsPage                     97.9%
+  HCRMS.Avatar                              95%
+  HCRMS.CardPanel                         91.3%
+  HCRMS.ChartBand                          100%
+  HCRMS.ChartLegend                        100%
+  HCRMS.ConfirmDialog                      7.5%
+  HCRMS.ControlsPage                      69.2%
+  HCRMS.Core.AccessCodes                  87.8%
+  HCRMS.Core.AccessPolicy                  100%
+  HCRMS.Core.AlarmManager                 94.5%
+  HCRMS.Core.AutomaticResponseManager     97.9%
+  HCRMS.Core.ControllerManager            89.8%
+  HCRMS.Core.DeviceManager                96.4%
+  HCRMS.Core.EquipmentCommandEventArgs    73.3%
+  HCRMS.Core.EquipmentCommands            96.1%
+  HCRMS.Core.EquipmentTiming               100%
+  HCRMS.Core.PermissionDeniedException     100%
+  HCRMS.Core.RoomFactory                   100%
+  HCRMS.Core.ScadaMonitor                 96.8%
+  HCRMS.Core.SensorAlert                   100%
+  HCRMS.Core.SensorNames                  92.3%
+  HCRMS.Core.ThresholdManager             93.6%
+  HCRMS.Core.TrendPoint                    100%
+  HCRMS.Core.TrendRun                      100%
+  HCRMS.Core.TrendSeries                    90%
+  HCRMS.Core.UserSession                  97.4%
+  HCRMS.DashboardPage                     87.2%
+  HCRMS.Data.AlarmRecord                   100%
+  HCRMS.Data.CommandRecord                  80%
+  HCRMS.Data.CsvReadingSource             88.5%
+  HCRMS.Data.DatabaseManager              82.6%
+  HCRMS.Data.EventRecord                   100%
+  HCRMS.Data.ReadingRecord                 100%
+  HCRMS.Data.ReadingSources                100%
+  HCRMS.Data.SimulatedReadingSource       91.6%
+  HCRMS.DataTable                         95.2%
+  HCRMS.EquipmentCard                      100%
+  HCRMS.EquipmentIcon                      100%
+  HCRMS.FlatButton                        65.1%
+  HCRMS.Form1                                0%
+  HCRMS.HeaderBar                         86.3%
+  HCRMS.HistoricalDataPage                90.8%
+  HCRMS.LimitInput                        76.7%
+  HCRMS.Lookup                            67.3%
+  HCRMS.Models.AirQualitySensor            100%
+  HCRMS.Models.AlarmController             100%
+  HCRMS.Models.Controller                  100%
+  HCRMS.Models.DehumidifierController      100%
+  HCRMS.Models.Device                      100%
+  HCRMS.Models.HumidifierController        100%
+  HCRMS.Models.HumiditySensor              100%
+  HCRMS.Models.HVACController              100%
+  HCRMS.Models.MedicalEquipment            100%
+  HCRMS.Models.OxygenSensor                100%
+  HCRMS.Models.PowerSensor                 100%
+  HCRMS.Models.PressureSensor              100%
+  HCRMS.Models.Sensor                      100%
+  HCRMS.Models.SmokeSensor                 100%
+  HCRMS.Models.TemperatureSensor           100%
+  HCRMS.Models.VentilationFanController    100%
+  HCRMS.NavItem                           81.2%
+  HCRMS.NumberStepper                       91%
+  HCRMS.PageBase                          51.6%
+  HCRMS.Program                              0%
+  HCRMS.RangeSlider                       90.7%
+  HCRMS.RoleTile                          87.2%
+  HCRMS.Room                               100%
+  HCRMS.SCADADashboard                       0%
+  HCRMS.SearchBox                         80.4%
+  HCRMS.SegmentedControl                  57.7%
+  HCRMS.SelectBox                         68.5%
+  HCRMS.SensorTile                         100%
+  HCRMS.SessionChip                       73.8%
+  HCRMS.SettingsPage                      82.1%
+  HCRMS.Sidebar                            100%
+  HCRMS.SignInPage                        77.3%
+  HCRMS.SignOutDialog                        0%
+  HCRMS.Sparkline                           67%
+  HCRMS.StatTile                          95.8%
+  HCRMS.StatusBanner                         0%
+  HCRMS.TableCell                          100%
+  HCRMS.TableColumn                        100%
+  HCRMS.TableRow                          87.5%
+  HCRMS.Theme                               88%
+  HCRMS.ToggleSwitch                      60.7%
+  HCRMS.TrendChart                        76.5%
+  HCRMS.Ui                                  64%

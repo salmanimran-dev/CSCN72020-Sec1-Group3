@@ -1,7 +1,7 @@
 {
   "version": 4,
   "targets": {
-    "net10.0": {
+    "net10.0-windows": {
       "Microsoft.Data.Sqlite/10.0.0": {
         "type": "package",
         "dependencies": {
@@ -162,11 +162,28 @@
           "SQLitePCLRaw.core": "2.1.11"
         },
         "compile": {
-          "lib/net6.0/SQLitePCLRaw.provider.e_sqlite3.dll": {}
+          "lib/net6.0-windows7.0/SQLitePCLRaw.provider.e_sqlite3.dll": {}
         },
         "runtime": {
-          "lib/net6.0/SQLitePCLRaw.provider.e_sqlite3.dll": {}
+          "lib/net6.0-windows7.0/SQLitePCLRaw.provider.e_sqlite3.dll": {}
         }
+      },
+      "HCRMS/1.0.0": {
+        "type": "project",
+        "framework": ".NETCoreApp,Version=v10.0",
+        "dependencies": {
+          "Microsoft.Data.Sqlite": "10.0.0",
+          "SQLitePCLRaw.lib.e_sqlite3": "2.1.12"
+        },
+        "compile": {
+          "bin/placeholder/HCRMS.dll": {}
+        },
+        "runtime": {
+          "bin/placeholder/HCRMS.dll": {}
+        },
+        "frameworkReferences": [
+          "Microsoft.WindowsDesktop.App.WindowsForms"
+        ]
       }
     }
   },
@@ -290,42 +307,57 @@
         "sqlitepclraw.provider.e_sqlite3.2.1.11.nupkg.sha512",
         "sqlitepclraw.provider.e_sqlite3.nuspec"
       ]
+    },
+    "HCRMS/1.0.0": {
+      "type": "project",
+      "path": "../HCRMS/HCRMS.csproj",
+      "msbuildProject": "../HCRMS/HCRMS.csproj"
     }
   },
   "projectFileDependencyGroups": {
-    "net10.0": [
+    "net10.0-windows": [
+      "HCRMS >= 1.0.0",
       "Microsoft.Data.Sqlite >= 10.0.0",
       "SQLitePCLRaw.lib.e_sqlite3 >= 2.1.12"
     ]
   },
   "packageFolders": {
-    "C:\\Users\\shari\\.nuget\\packages\\": {}
+    "C:\\Users\\rajra\\.nuget\\packages\\": {},
+    "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages": {}
   },
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "C:\\Users\\shari\\source\\repos\\CSCN72020-Sec1-Group3\\HelloWorld\\DatabaseTests\\DatabaseTests.csproj",
+      "projectUniqueName": "C:\\Users\\rajra\\source\\repos\\CSCN72020-Sec1-Group3\\HelloWorld\\DatabaseTests\\DatabaseTests.csproj",
       "projectName": "DatabaseTests",
-      "projectPath": "C:\\Users\\shari\\source\\repos\\CSCN72020-Sec1-Group3\\HelloWorld\\DatabaseTests\\DatabaseTests.csproj",
-      "packagesPath": "C:\\Users\\shari\\.nuget\\packages\\",
-      "outputPath": "C:\\Users\\shari\\source\\repos\\CSCN72020-Sec1-Group3\\HelloWorld\\DatabaseTests\\obj\\",
+      "projectPath": "C:\\Users\\rajra\\source\\repos\\CSCN72020-Sec1-Group3\\HelloWorld\\DatabaseTests\\DatabaseTests.csproj",
+      "packagesPath": "C:\\Users\\rajra\\.nuget\\packages\\",
+      "outputPath": "C:\\Users\\rajra\\source\\repos\\CSCN72020-Sec1-Group3\\HelloWorld\\DatabaseTests\\obj\\",
       "projectStyle": "PackageReference",
+      "fallbackFolders": [
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
+      ],
       "configFilePaths": [
-        "C:\\Users\\shari\\AppData\\Roaming\\NuGet\\NuGet.Config",
+        "C:\\Users\\rajra\\AppData\\Roaming\\NuGet\\NuGet.Config",
+        "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
         "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
       ],
       "originalTargetFrameworks": [
-        "net10.0"
+        "net10.0-windows"
       ],
       "sources": {
         "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
         "https://api.nuget.org/v3/index.json": {}
       },
       "frameworks": {
-        "net10.0": {
-          "framework": "net10.0",
-          "targetAlias": "net10.0",
-          "projectReferences": {}
+        "net10.0-windows": {
+          "framework": "net10.0-windows7.0",
+          "targetAlias": "net10.0-windows",
+          "projectReferences": {
+            "C:\\Users\\rajra\\source\\repos\\CSCN72020-Sec1-Group3\\HelloWorld\\HCRMS\\HCRMS.csproj": {
+              "projectPath": "C:\\Users\\rajra\\source\\repos\\CSCN72020-Sec1-Group3\\HelloWorld\\HCRMS\\HCRMS.csproj"
+            }
+          }
         }
       },
       "warningProperties": {
@@ -338,12 +370,12 @@
         "auditLevel": "low",
         "auditMode": "all"
       },
-      "SdkAnalysisLevel": "11.0.100"
+      "SdkAnalysisLevel": "10.0.400"
     },
     "frameworks": {
-      "net10.0": {
-        "framework": "net10.0",
-        "targetAlias": "net10.0",
+      "net10.0-windows": {
+        "framework": "net10.0-windows7.0",
+        "targetAlias": "net10.0-windows",
         "dependencies": {
           "Microsoft.Data.Sqlite": {
             "target": "Package",
@@ -370,7 +402,7 @@
             "privateAssets": "all"
           }
         },
-        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\11.0.101/PortableRuntimeIdentifierGraph.json",
+        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.401/PortableRuntimeIdentifierGraph.json",
         "packagesToPrune": {
           "Microsoft.CSharp": "(,4.7.32767]",
           "Microsoft.VisualBasic": "(,10.4.32767]",
