@@ -1,5 +1,4 @@
-﻿
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -9,11 +8,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../HCRMS/Models/Device.cs" Link="Models/Device.cs" />
-    <Compile Include="../HCRMS/Models/Sensor.cs" Link="Models/Sensor.cs" />
-    <Compile Include="../HCRMS/Models/TemperaturSensor.cs" Link="Models/TemperaturSensor.cs" />
-    <Compile Include="../HCRMS/Models/PowerSensor.cs" Link="Models/PowerSensor.cs" />
-    <Compile Include="../HCRMS/Models/Room.cs" Link="Models/Room.cs" />
+    <!-- Include all HCRMS model classes -->
+    <Compile Include="../HCRMS/Models/*.cs" LinkBase="Models" />
   </ItemGroup>
 
 </Project>

@@ -1,4 +1,3 @@
-
 using HCRMS.Models;
 using HCRMS.Data;
 
@@ -12,7 +11,7 @@ namespace HCRMS.Core
         // Minimum humidity for the simulation.
         private const double MinimumHumidity = 40.0;
 
-        // Each room has its own controllers.
+        // Store references to the existing P18 controllers.
         private readonly Dictionary<string, List<Controller>>
             controllers = new();
 
@@ -21,7 +20,7 @@ namespace HCRMS.Core
             this.database = database;
         }
 
-        // Create and register controllers for each room.
+        // Register existing room controllers instead of creating duplicates.
         public void AddRoom(Room room)
         {
             if (controllers.ContainsKey(room.RoomID))
@@ -29,24 +28,16 @@ namespace HCRMS.Core
 
             controllers[room.RoomID] = new List<Controller>
             {
-                new HVACController("HVAC-01"),
-                new HumidifierController("HMD-01"),
-                new DehumidifierController("DHMD-01"),
-                new VentilationFanController("FAN-01")
+                room.HVAC,
+                room.Humidifier,
+                room.Dehumidifier,
+                room.Ventilation
             };
 
-            // Register equipment in the database.
-            foreach (Controller controller in controllers[room.RoomID])
-            {
-                database.SaveDevice(
-                    room.RoomID,
-                    controller.DeviceID,
-                    controller.GetType().Name,
-                    null);
-            }
+            // Database registration is already handled by ScadaMonitor.
         }
 
-        // Return the controllers belonging to a room.
+        // Return the existing controllers belonging to a room.
         public IReadOnlyList<Controller> GetControllers(string roomId)
         {
             if (controllers.TryGetValue(roomId, out var devices))
@@ -63,7 +54,7 @@ namespace HCRMS.Core
                    double.IsFinite(sensor.CurrentValue);
         }
 
-        // Check whether a sensor requires a response.
+        // Check whether a sensor requires an automatic response.
         private static bool RequiresResponse(Sensor sensor)
         {
             return IsValid(sensor) &&
@@ -71,11 +62,13 @@ namespace HCRMS.Core
                     sensor.Status == "Critical");
         }
 
+        // Track equipment activated by the automatic response system.
+        private readonly HashSet<(string RoomID, string DeviceID)>
+            automaticDevices = new();
+
         // Evaluate all sensors in a room.
         public void EvaluateRoom(Room room)
         {
-            var devices = GetControllers(room.RoomID);
-
             var temperature = room.Sensors
                 .OfType<TemperatureSensor>().FirstOrDefault();
 
@@ -87,77 +80,88 @@ namespace HCRMS.Core
                             s is SmokeSensor)
                 .ToList();
 
-            foreach (Controller controller in devices)
+            // HVAC automatic response.
+            if (temperature != null && IsValid(temperature))
             {
-                switch (controller)
+                SetState(
+                    room,
+                    room.HVAC,
+                    RequiresResponse(temperature),
+                    "Temperature response");
+            }
+
+            // Humidity automatic responses.
+            if (humidity != null && IsValid(humidity))
+            {
+                SetState(
+                    room,
+                    room.Humidifier,
+                    humidity.CurrentValue < MinimumHumidity &&
+                    !RequiresResponse(humidity),
+                    "Low humidity response");
+
+                SetState(
+                    room,
+                    room.Dehumidifier,
+                    RequiresResponse(humidity),
+                    "High humidity response");
+            }
+
+            // Either valid sensor can activate ventilation.
+            bool ventilationRequired =
+                ventilationSensors.Any(RequiresResponse);
+
+            if (ventilationRequired)
+            {
+                if (room.Ventilation.FanSpeed != 100)
                 {
-                    case HVACController hvac:
+                    room.Ventilation.SetFanSpeed(100);
 
-                        // Retain the previous state if the sensor fails.
-                        if (temperature != null && IsValid(temperature))
-                        {
-                            SetState(room, hvac,
-                                RequiresResponse(temperature),
-                                "Temperature response");
-                        }
+                    automaticDevices.Add(
+                        (room.RoomID, room.Ventilation.DeviceID));
 
-                        break;
+                    LogResponse(
+                        room,
+                        room.Ventilation,
+                        "FanSpeedChange",
+                        "Automatic ventilation speed set to 100%.");
+                }
 
-                    case HumidifierController humidifier:
+                SetState(
+                    room,
+                    room.Ventilation,
+                    true,
+                    "Air quality or smoke response");
+            }
+            else if (ventilationSensors.Count > 0 &&
+                     ventilationSensors.All(s => IsValid(s)))
+            {
+                // Reset ventilation only if P20 activated it.
+                var key = (room.RoomID, room.Ventilation.DeviceID);
 
-                        // Increase humidity when it is too low.
-                        if (humidity != null && IsValid(humidity))
-                        {
-                            SetState(room, humidifier,
-                                humidity.CurrentValue < MinimumHumidity &&
-                                !RequiresResponse(humidity),
-                                "Low humidity response");
-                        }
+                if (automaticDevices.Contains(key))
+                {
+                    if (room.Ventilation.FanSpeed != 0)
+                    {
+                        room.Ventilation.SetFanSpeed(0);
 
-                        break;
+                        LogResponse(
+                            room,
+                            room.Ventilation,
+                            "FanSpeedChange",
+                            "Automatic ventilation speed reset to 0%.");
+                    }
 
-                    case DehumidifierController dehumidifier:
-
-                        // Reduce humidity when it is too high.
-                        if (humidity != null && IsValid(humidity))
-                        {
-                            SetState(room, dehumidifier,
-                                RequiresResponse(humidity),
-                                "High humidity response");
-                        }
-
-                        break;
-
-                    case VentilationFanController fan:
-
-                        // Either valid sensor can activate ventilation.
-                        bool ventilationRequired =
-                            ventilationSensors.Any(RequiresResponse);
-
-                        if (ventilationRequired)
-                        {
-                            fan.SetFanSpeed(100);
-
-                            SetState(room, fan, true,
-                                "Air quality or smoke response");
-                        }
-                        else if (ventilationSensors.Count > 0 &&
-                                 ventilationSensors.All(s => IsValid(s)))
-                        {
-                            // Turn off only when all related
-                            // sensors have valid normal readings.
-                            fan.SetFanSpeed(0);
-
-                            SetState(room, fan, false,
-                                "Air quality and smoke normal");
-                        }
-
-                        // Otherwise retain the previous state
-                        // because a sensor reading is unavailable.
-
-                        break;
+                    SetState(
+                        room,
+                        room.Ventilation,
+                        false,
+                        "Air quality and smoke normal");
                 }
             }
+
+            // Failed sensors retain the previous equipment state.
+            // Sensor failure alerts are handled by AlarmManager.
         }
 
         // Change controller state and record the action.
@@ -167,18 +171,41 @@ namespace HCRMS.Core
             bool turnOn,
             string reason)
         {
-            // Prevent duplicate commands during every polling cycle.
-            if (controller.IsOn == turnOn)
-                return;
+            var key = (room.RoomID, controller.DeviceID);
 
             if (turnOn)
+            {
+                // Avoid duplicate automatic commands.
+                if (controller.IsOn)
+                    return;
+
                 controller.TurnOn();
+                automaticDevices.Add(key);
+
+                LogResponse(room, controller, "TurnOn", reason);
+            }
             else
+            {
+                // Do not turn off equipment activated manually.
+                if (!automaticDevices.Remove(key))
+                    return;
+
+                if (!controller.IsOn)
+                    return;
+
                 controller.TurnOff();
 
-            string action = turnOn ? "TurnOn" : "TurnOff";
+                LogResponse(room, controller, "TurnOff", reason);
+            }
+        }
 
-            // P31 - Record the automatic command.
+        // Record automatic commands and events as System actions.
+        private void LogResponse(
+            Room room,
+            Controller controller,
+            string action,
+            string reason)
+        {
             database.LogCommand(
                 room.RoomID,
                 controller.DeviceID,
@@ -187,7 +214,6 @@ namespace HCRMS.Core
                 "System",
                 "Success");
 
-            // Record the equipment state change.
             database.LogEvent(
                 room.RoomID,
                 controller.DeviceID,

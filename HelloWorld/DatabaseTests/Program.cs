@@ -1,4 +1,4 @@
-using HCRMS;
+﻿using HCRMS;
 using HCRMS.Core;
 using HCRMS.Data;
 using HCRMS.Models;
@@ -54,8 +54,7 @@ try
     monitor.Start();
 
     Check("Rooms saved", Count(dbPath, "SELECT COUNT(*) FROM Rooms") == 3);
-    // P20 - Each room has 7 sensors, 1 alarm and 4 controllers.
-Check("Devices saved (3 rooms x 12 devices)", Count(dbPath, "SELECT COUNT(*) FROM Devices") == 36);
+    Check("Devices saved (3 rooms x 7 sensors + 1 alarm + 4 controllers)", Count(dbPath, "SELECT COUNT(*) FROM Devices") == 36);
     Check("Default thresholds saved", Count(dbPath, "SELECT COUNT(*) FROM Thresholds") == 21);
     Check("Start-up event logged", Count(dbPath, "SELECT COUNT(*) FROM Events WHERE EventType = 'SystemStart'") == 1);
 
@@ -172,6 +171,17 @@ Check("Devices saved (3 rooms x 12 devices)", Count(dbPath, "SELECT COUNT(*) FRO
     Check("Failed reading saved without a value",
         Count(dbPath, "SELECT COUNT(*) FROM Readings WHERE DeviceID = 'HUM-01' AND Status = 'Failed' AND Value IS NULL") == 1);
 
+    // P19: the trend graph reads one sensor's saved readings, oldest first
+    List<ReadingRecord> icuTempTrend = db.GetReadings("ICU-01", "TEMP-01", DateTime.Now.AddMinutes(-5));
+    Check("Trend returns every reading for one sensor", icuTempTrend.Count == 5);
+    Check("Trend readings are oldest first",
+        icuTempTrend.First().Value == 22.0 && icuTempTrend.Zip(icuTempTrend.Skip(1)).All(pair => pair.First.Timestamp <= pair.Second.Timestamp));
+    Check("Trend includes the critical reading", icuTempTrend.Any(r => r.Value == 32.0 && r.Status == "Critical"));
+    Check("Trend keeps the failed reading as a gap",
+        db.GetReadings("ICU-01", "HUM-01", DateTime.Now.AddMinutes(-5)).Last() is { Value: null, Status: "Failed" });
+    Check("Trend only returns readings in the time range",
+        db.GetReadings("ICU-01", "TEMP-01", DateTime.Now.AddMinutes(1)).Count == 0);
+
     // Test acknowledging an active alarm and saving the acknowledgement.
     SensorAlert criticalAlert = raised[1];
     int activeBefore = monitor.ActiveAlerts.Count;
@@ -227,6 +237,44 @@ Check("Devices saved (3 rooms x 12 devices)", Count(dbPath, "SELECT COUNT(*) FRO
             c.RoomID == "ICU-01" &&
             c.DeviceID == "SMOKE-01" &&
             c.Result == "Success"));
+
+    // Figma redesign: role permissions are enforced when commands run, and every attempt is logged
+    monitor.Session = new UserSession(StaffRole.HealthcareAssistant);
+    bool assistantBlocked = false;
+    try { monitor.Controllers.SetHVAC(icu, true); }
+    catch (PermissionDeniedException) { assistantBlocked = true; }
+    Check("Healthcare assistant cannot control equipment", assistantBlocked && !icu.HVAC.IsOn);
+    Check("Rejected command is logged as Failed with the role",
+        db.GetCommands(5).Any(c => c.CommandType == "HVACOn" && c.Result == "Failed" && c.UserRole == "Healthcare Assistant"));
+
+    bool thresholdBlocked = false;
+    try { monitor.SetThreshold(icu, icuSmoke, 9, 21); }
+    catch (PermissionDeniedException) { thresholdBlocked = true; }
+    Check("Only administrators can change thresholds", thresholdBlocked && icuSmoke.WarningLimit == 8);
+
+    monitor.Session = new UserSession(StaffRole.Nurse);
+    monitor.Controllers.SetHVAC(icu, true);
+    Check("Nurse can control equipment and is named in the log",
+        icu.HVAC.IsOn && db.GetCommands(5).Any(c => c.CommandType == "HVACOn" && c.Result == "Success" && c.UserRole == "Nurse"));
+
+    bool outOfRange = false;
+    try { monitor.Controllers.SetTemperature(icu, 35); }
+    catch (ArgumentOutOfRangeException) { outOfRange = true; }
+    Check("Setpoint outside 16-30 °C is rejected and logged as Failed",
+        outOfRange && icu.HVAC.TemperatureSetpoint == 22.0 &&
+        db.GetCommands(5).Any(c => c.CommandType == "TemperatureSetpoint" && c.Result == "Failed"));
+    monitor.Controllers.SetHVAC(icu, false);
+    monitor.Session = null;
+
+    // Demo access codes: six digits, checked against the stored hash
+    string codesPath = Path.Combine(tempFolder, "codes.json");
+    File.WriteAllText(codesPath, $"{{\"Nurse\": \"{AccessCodes.Hash("246810")}\"}}");
+    AccessCodes? codes = AccessCodes.Load(codesPath);
+    Check("Correct access code is accepted", codes != null && codes.Verify(StaffRole.Nurse, "246810"));
+    Check("Wrong or short access codes are refused",
+        codes != null && !codes.Verify(StaffRole.Nurse, "246811") && !codes.Verify(StaffRole.Nurse, "2468") &&
+        !codes.Verify(StaffRole.Administrator, "246810"));
+    Check("Missing access code file is reported", AccessCodes.Load(Path.Combine(tempFolder, "none.json")) == null);
 
     // Restart the monitor to check that saved thresholds are loaded again.
     List<Room> restarted = RoomFactory.CreateDefaultRooms();
@@ -286,8 +334,7 @@ Check("Devices saved (3 rooms x 12 devices)", Count(dbPath, "SELECT COUNT(*) FRO
     Check("Simulator gives a reading for all 21 sensors",
         new SimulatedReadingSource(rooms, seed: 1).NextReadings().Count == 21);
 
-
-// =====================================
+    {
 // P20 - Automatic device response tests
 // =====================================
 
@@ -464,6 +511,143 @@ Check("P20 - Invalid numeric reading marks sensor Failed",
 // Test 22: Invalid readings do not activate equipment.
 Check("P20 - Invalid reading does not activate HVAC",
     !hvac.IsOn);
+
+    // Verify P18 and P20 share the same controller.
+    Check("P20 - Shared HVAC controller",
+        ReferenceEquals(hvac, icu.HVAC));
+
+    // Verify normal readings preserve manual activation.
+    monitor.Controllers.SetHVAC(icu, true);
+    source.Enqueue(ScriptedSource.NormalFrame(rooms));
+    monitor.Poll();
+
+    Check("P20 - Manual HVAC remains on during normal readings",
+        icu.HVAC.IsOn);
+
+    // Reset equipment before remaining tests.
+    monitor.Controllers.SetHVAC(icu, false);
+
+}
+
+    // Trend graph data (FR-06): cleaning, gap bridging and estimated values
+    {
+        DateTime t0 = new DateTime(2026, 12, 14, 10, 0, 0);
+        List<ReadingRecord> series = new List<ReadingRecord>
+        {
+            new ReadingRecord(t0.AddSeconds(4), 22.4, "Normal"),          // out of order
+            new ReadingRecord(t0, 22.0, "Normal"),
+            new ReadingRecord(t0.AddSeconds(2), 22.1, "Normal"),
+            new ReadingRecord(t0.AddSeconds(2), 22.2, "Normal"),          // duplicate time, later value wins
+            new ReadingRecord(t0.AddSeconds(6), null, "Failed"),          // missing reading
+            new ReadingRecord(t0.AddSeconds(8), double.NaN, "Normal"),    // invalid value
+            new ReadingRecord(t0.AddSeconds(10), 9999, "Normal"),         // impossible temperature
+            new ReadingRecord(t0.AddSeconds(12), 22.6, "Normal"),
+            new ReadingRecord(t0.AddSeconds(14), 31.5, "Critical"),       // genuine critical spike
+            new ReadingRecord(t0.AddMinutes(30), 21.0, "Normal"),         // app was closed for 30 minutes
+            new ReadingRecord(t0.AddMinutes(30).AddSeconds(2), 21.1, "Normal")
+        };
+        (double lo, double hi) = TrendSeries.PlausibleRange("C");
+        List<TrendPoint> clean = TrendSeries.Clean(series, lo, hi);
+        Check("Trend data sorted by time", clean.Zip(clean.Skip(1)).All(p => p.First.Time < p.Second.Time));
+        Check("Trend duplicate timestamp keeps the last value", clean.Count(p => p.Time == t0.AddSeconds(2)) == 1 &&
+              clean.First(p => p.Time == t0.AddSeconds(2)).Value == 22.2);
+        Check("Trend skips missing, NaN and impossible values", clean.Count == 7 && clean.All(p => double.IsFinite(p.Value) && p.Value < 100));
+        Check("Trend keeps the critical spike", clean.Any(p => p.Value == 31.5));
+
+        List<TrendRun> trendRuns = TrendSeries.Build(series, lo, hi);
+        List<TrendRun> bridges = trendRuns.Where(r => r.Estimated).ToList();
+        Check("Trend bridges the missing readings and the restart", bridges.Count == 2);
+        Check("Restart bridge joins the last reading to the first new one",
+              bridges[^1].Points[0].Value == 31.5 && bridges[^1].Points[^1].Value == 21.0 &&
+              bridges[^1].Points.All(p => p.Estimated));
+        Check("Real trend runs contain no estimated points",
+              trendRuns.Where(r => !r.Estimated).SelectMany(r => r.Points).All(p => !p.Estimated));
+        Check("Readings 2 s apart are one continuous line",
+              TrendSeries.Build(series.Take(4), lo, hi).Count == 1);
+        Check("Interpolation is time-based",
+              Math.Abs(TrendSeries.Interpolate(new TrendPoint(t0, 20, true), new TrendPoint(t0.AddSeconds(10), 30, true), t0.AddSeconds(4)) - 24) < 1e-9);
+        Check("Negative room pressure is a valid reading",
+              TrendSeries.IsValid(new ReadingRecord(t0, -12.5, "Normal"), TrendSeries.PlausibleRange("Pa").Min, TrendSeries.PlausibleRange("Pa").Max));
+
+        long savedBefore = Count(dbPath, "SELECT COUNT(*) FROM Readings");
+        TrendSeries.Build(db.GetReadings("ICU-01", "TEMP-01", DateTime.MinValue));
+        Check("Building the graph saves nothing to the database", Count(dbPath, "SELECT COUNT(*) FROM Readings") == savedBefore);
+    }
+
+    // Equipment commands with response times (Controls page)
+    {
+        EquipmentCommands commands = new EquipmentCommands(monitor.Controllers, EquipmentTiming.Instant);
+        List<EquipmentCommandEventArgs> steps = new List<EquipmentCommandEventArgs>();
+        commands.Changed += (_, e) => { lock (steps) steps.Add(e); };
+        int Logged(string type, string result) => db.GetCommands(500).Count(c => c.RoomID == nicu.RoomID && c.CommandType == type && c.Result == result);
+
+        bool switched = commands.SwitchAsync(nicu, nicu.HVAC.DeviceID, "HVAC", true, "HVACOn", c => c.SetHVAC(nicu, true)).GetAwaiter().GetResult();
+        Check("Equipment goes Pending, Starting, then Running",
+              switched && nicu.HVAC.IsOn &&
+              steps.Select(e => e.State).SequenceEqual(new[] { EquipmentState.Pending, EquipmentState.Starting, EquipmentState.Running }) &&
+              commands.StateOf(nicu.RoomID, nicu.HVAC.DeviceID, nicu.HVAC.IsOn) == EquipmentState.Running);
+        Check("Confirmed command logged once as Success", Logged("HVACOn", "Success") == 1);
+
+        // Realistic timing: nothing changes or is logged until the unit confirms
+        commands.Timing = new EquipmentTiming(TimeSpan.FromMilliseconds(150), TimeSpan.FromMilliseconds(250));
+        Task<bool> fan = commands.SwitchAsync(nicu, nicu.Ventilation.DeviceID, "Ventilation", true, "VentilationOn", c => c.SetVentilation(nicu, true));
+        Check("Command is pending and not yet applied or logged",
+              !fan.IsCompleted && commands.IsBusy(nicu.RoomID, nicu.Ventilation.DeviceID) && !nicu.Ventilation.IsOn &&
+              commands.StateOf(nicu.RoomID, nicu.Ventilation.DeviceID, false) == EquipmentState.Pending &&
+              commands.TargetOf(nicu.RoomID, nicu.Ventilation.DeviceID) == true && Logged("VentilationOn", "Success") == 0);
+        bool duplicate = commands.SwitchAsync(nicu, nicu.Ventilation.DeviceID, "Ventilation", true, "VentilationOn", c => c.SetVentilation(nicu, true)).GetAwaiter().GetResult();
+        Check("Second command for the same unit is refused while it responds",
+              !duplicate && steps.Any(e => e.Step == EquipmentCommandStep.Busy));
+        Check("Other rooms are not blocked", !commands.IsBusy(rooms[0].RoomID, rooms[0].Ventilation.DeviceID));
+        Check("Command completes after the response time",
+              fan.GetAwaiter().GetResult() && nicu.Ventilation.IsOn && Logged("VentilationOn", "Success") == 1 &&
+              !commands.IsBusy(nicu.RoomID, nicu.Ventilation.DeviceID));
+
+        // Cancelled at sign-out: logged as Failed, the unit keeps its last state
+        Task<bool> humid = commands.SwitchAsync(nicu, nicu.Humidifier.DeviceID, "Humidifier", true, "HumidifierOn", c => c.SetHumidifier(nicu, true));
+        commands.CancelAll("signed out");
+        Check("Cancelled command does not change the equipment",
+              !humid.GetAwaiter().GetResult() && !nicu.Humidifier.IsOn && Logged("HumidifierOn", "Success") == 0);
+        Check("Cancelled command logged once as Failed",
+              db.GetCommands(500).Count(c => c.RoomID == nicu.RoomID && c.CommandType == "HumidifierOn" && c.Result == "Failed" &&
+                                               c.Description.Contains("Cancelled")) == 1);
+
+        // Rejected by the unit: Failed state, setpoint unchanged
+        commands.Timing = EquipmentTiming.Instant;
+        double setpoint = nicu.HVAC.TemperatureSetpoint;
+        bool badSetpoint = commands.ChangeAsync(nicu, nicu.HVAC.DeviceID, "HVAC", "TemperatureSetpoint", "Temperature setpoint changed to 40.0 °C.",
+                                                "done", c => c.SetTemperature(nicu, 40)).GetAwaiter().GetResult();
+        Check("Invalid setpoint shows Failed and keeps the old value",
+              !badSetpoint && nicu.HVAC.TemperatureSetpoint == setpoint &&
+              commands.StateOf(nicu.RoomID, nicu.HVAC.DeviceID, true) == EquipmentState.Failed &&
+              commands.FailureOf(nicu.RoomID, nicu.HVAC.DeviceID) != null && Logged("TemperatureSetpoint", "Failed") == 1);
+        commands.ChangeAsync(nicu, nicu.HVAC.DeviceID, "HVAC", "TemperatureSetpoint", "Temperature setpoint changed to 23.0 °C.",
+                             "done", c => c.SetTemperature(nicu, 23)).GetAwaiter().GetResult();
+        Check("A successful command clears the Failed state",
+              nicu.HVAC.TemperatureSetpoint == 23 && commands.StateOf(nicu.RoomID, nicu.HVAC.DeviceID, true) == EquipmentState.Running);
+
+        // Role without permission: refused at once and logged, nothing pending
+        monitor.Session = new UserSession(StaffRole.HealthcareAssistant);
+        bool refused = commands.SwitchAsync(nicu, nicu.Dehumidifier.DeviceID, "Dehumidifier", true, "DehumidifierOn", c => c.SetDehumidifier(nicu, true)).GetAwaiter().GetResult();
+        Check("Role without permission is refused at once",
+              !refused && !nicu.Dehumidifier.IsOn && !commands.IsBusy(nicu.RoomID, nicu.Dehumidifier.DeviceID) &&
+              steps.Any(e => e.Step == EquipmentCommandStep.Rejected) && Logged("DehumidifierOn", "Failed") == 1);
+        monitor.Session = null;
+
+        // Alarms are not delayed by equipment commands: a critical reading switches the alarm on in the same poll
+        commands.Timing = new EquipmentTiming(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+        Task<bool> slow = commands.SwitchAsync(nicu, nicu.Dehumidifier.DeviceID, "Dehumidifier", true, "DehumidifierOn", c => c.SetDehumidifier(nicu, true));
+        Dictionary<(string RoomID, string DeviceID), double?> criticalFrame = ScriptedSource.NormalFrame(rooms);
+        criticalFrame[(nicu.RoomID, "SMOKE-01")] = 40.0;
+        source.Enqueue(criticalFrame);
+        monitor.Poll();
+        Check("Critical alarm is raised while a command is still pending",
+              commands.IsBusy(nicu.RoomID, nicu.Dehumidifier.DeviceID) && monitor.Alarms.GetAlarmController(nicu.RoomID).IsOn);
+        commands.CancelAll("test finished");
+        slow.GetAwaiter().GetResult();
+        source.Enqueue(ScriptedSource.NormalFrame(rooms));
+        monitor.Poll();
+    }
 
     // Stop the monitor and check that the shutdown event is saved.
     monitor.Stop();

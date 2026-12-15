@@ -71,10 +71,17 @@ namespace HCRMS.Core
             }
         }
 
+        // Figma redesign - the signed-in staff member (null when no sign-in is in use)
+        public UserSession? Session { get; set; }
+
         // Updates thresholds and saves them to the database.
         public void SetThreshold(Room room, Sensor sensor,
             double warning, double critical)
         {
+            // Only administrators may change alarm thresholds
+            if (Session != null && !Session.Can(Permission.EditThresholds))
+                throw new PermissionDeniedException($"{Session.RoleName} is not allowed to change thresholds.");
+
             string? error = ValidateThreshold(
                 sensor, warning, critical);
 
@@ -94,7 +101,7 @@ namespace HCRMS.Core
                 "ThresholdChanged",
                 $"{SensorNames.For(sensor)} limits set to warning " +
                 $"{warning:0.##} and critical {critical:0.##} {sensor.Unit}.",
-                "HMI user");
+                Session?.RoleName ?? "HMI user");
         }
     }
 }

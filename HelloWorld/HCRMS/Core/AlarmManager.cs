@@ -99,24 +99,43 @@ namespace HCRMS.Core
             }
         }
 
+        // Figma redesign - the signed-in staff member (null when no sign-in is in use)
+        public UserSession? Session { get; set; }
+
+        private string Actor => Session?.RoleName ?? "HMI user";
+
+        // Only nurses and administrators may acknowledge; a rejected attempt is logged
+        private void RequireAcknowledge(string roomId, string deviceId, string what)
+        {
+            if (Session == null || Session.Can(Permission.AcknowledgeAlarms))
+                return;
+
+            string message = $"{Session.RoleName} is not allowed to acknowledge alarms.";
+            database.LogCommand(roomId, deviceId, "AlarmAcknowledgement",
+                $"{what} Rejected: {message}", Actor, "Failed");
+            throw new PermissionDeniedException(message);
+        }
+
         // Saves the acknowledgement and its time (FR-07)
         public void Acknowledge(SensorAlert alert)
         {
             if (!activeAlerts.Contains(alert))
                 return;
 
+            RequireAcknowledge(alert.RoomID, alert.DeviceID, $"{alert.Level} alert on {alert.SensorName}.");
+
             if (alert.AlarmID != null)
                 database.AcknowledgeAlarm(alert.AlarmID.Value, DateTime.Now);
 
             database.LogEvent(alert.RoomID, alert.DeviceID, "AlarmAcknowledged",
                               $"{alert.Level} alert on {alert.SensorName} ({alert.ValueText}) acknowledged.",
-                              "HMI user");
+                              Actor);
             database.LogCommand(
                 alert.RoomID,
                 alert.DeviceID,
                 "AlarmAcknowledgement",
                 $"{alert.Level} alert on {alert.SensorName} acknowledged.",
-                "HMI user",
+                Actor,
                 "Success");
 
             activeAlerts.Remove(alert);
@@ -129,6 +148,8 @@ namespace HCRMS.Core
             if (alarm.Acknowledged)
                 return;
 
+            RequireAcknowledge(alarm.RoomID, alarm.DeviceID, $"{alarm.Level} alarm #{alarm.AlarmID}.");
+
             // If the alarm is still in the active list, acknowledge it there too
             SensorAlert? active = activeAlerts.Find(a => a.AlarmID == alarm.AlarmID);
             if (active != null)
@@ -140,13 +161,13 @@ namespace HCRMS.Core
             database.AcknowledgeAlarm(alarm.AlarmID, DateTime.Now);
             database.LogEvent(alarm.RoomID, alarm.DeviceID, "AlarmAcknowledged",
                               $"{alarm.Level} alarm #{alarm.AlarmID} acknowledged from Alarm History.",
-                              "HMI user");
+                              Actor);
             database.LogCommand(
                 alarm.RoomID,
                 alarm.DeviceID,
                 "AlarmAcknowledgement",
                 $"{alarm.Level} alarm #{alarm.AlarmID} acknowledged from Alarm History.",
-                "HMI user",
+                Actor,
                 "Success");
         }
     }

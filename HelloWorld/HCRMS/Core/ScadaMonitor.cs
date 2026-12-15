@@ -1,4 +1,5 @@
 
+using HCRMS;
 using HCRMS.Data;
 using HCRMS.Models;
 
@@ -18,8 +19,26 @@ namespace HCRMS.Core
         // P15 - Existing alarm management.
         public AlarmManager Alarms { get; }
 
-        // P20 - Automatic device responses.
+        // P18 - Manual equipment controls.
+        public ControllerManager Controllers { get; }
+
+        // P20 - Automatic equipment responses.
         public AutomaticResponseManager Responses { get; }
+
+        // Figma redesign - signed-in staff member.
+        private UserSession? session;
+
+        public UserSession? Session
+        {
+            get { return session; }
+            set
+            {
+                session = value;
+                Controllers.Session = value;
+                Alarms.Session = value;
+                Thresholds.Session = value;
+            }
+        }
 
         public IReadOnlyList<SensorAlert> ActiveAlerts
             => Alarms.ActiveAlerts;
@@ -48,7 +67,10 @@ namespace HCRMS.Core
             // Initialize the existing alarm manager.
             Alarms = new AlarmManager(database);
 
-            // P20 - Initialize automatic response manager.
+            // Initialize the P18 controller manager.
+            Controllers = new ControllerManager(database);
+
+            // P20 - Initialize automatic responses.
             Responses = new AutomaticResponseManager(database);
         }
 
@@ -62,7 +84,12 @@ namespace HCRMS.Core
                 database.SaveRoom(room);
                 Alarms.AddRoom(room);
 
-                // P20 - Initialize controllers for each room.
+                database.SaveDevice(room.RoomID, room.HVAC.DeviceID, "HVAC", null);
+                database.SaveDevice(room.RoomID, room.Ventilation.DeviceID, "Ventilation", null);
+                database.SaveDevice(room.RoomID, room.Humidifier.DeviceID, "Humidifier", null);
+                database.SaveDevice(room.RoomID, room.Dehumidifier.DeviceID, "Dehumidifier", null);
+
+                // P20 - Reuse the existing room controllers.
                 Responses.AddRoom(room);
 
                 foreach (Sensor sensor in room.Sensors)
@@ -109,8 +136,8 @@ namespace HCRMS.Core
                     Alarms.CheckSensor(room, sensor, now);
                 }
 
-                // P20 - Evaluate automatic equipment responses
-                // after all sensors in the room have been updated.
+                // P20 - Evaluate automatic responses after
+                // all sensors in the room have been updated.
                 Responses.EvaluateRoom(room);
 
                 // Save all sensor readings to SQLite.
@@ -165,16 +192,35 @@ namespace HCRMS.Core
             double warningLimit,
             double criticalLimit)
         {
-            Thresholds.SetThreshold(
-                room, sensor, warningLimit, criticalLimit);
+            string details = $"Warning: {warningLimit:0.##}, Critical: {criticalLimit:0.##} {sensor.Unit}";
+            string actor = session?.RoleName ?? "HMI user";
 
-            // P31 - Log threshold change commands.
+            try
+            {
+                Thresholds.SetThreshold(
+                    room, sensor, warningLimit, criticalLimit);
+            }
+            catch (Exception ex) when (ex is ArgumentException or PermissionDeniedException)
+            {
+                // Rejected changes are logged too,
+                // and the old limits stay in use.
+                database.LogCommand(
+                    room.RoomID,
+                    sensor.DeviceID,
+                    "ThresholdChange",
+                    $"{details} Rejected: {ex.Message}",
+                    actor,
+                    "Failed");
+
+                throw;
+            }
+
             database.LogCommand(
                 room.RoomID,
                 sensor.DeviceID,
                 "ThresholdChange",
-                $"Warning: {warningLimit:0.##}, Critical: {criticalLimit:0.##} {sensor.Unit}",
-                "HMI user",
+                details,
+                actor,
                 "Success");
         }
 
