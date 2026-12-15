@@ -1,4 +1,4 @@
-using HCRMS;
+﻿using HCRMS;
 using HCRMS.Core;
 using HCRMS.Data;
 using HCRMS.Models;
@@ -334,6 +334,201 @@ try
     Check("Simulator gives a reading for all 21 sensors",
         new SimulatedReadingSource(rooms, seed: 1).NextReadings().Count == 21);
 
+    {
+// P20 - Automatic device response tests
+// =====================================
+
+// Retrieve the controllers for the ICU.
+var icuControllers = monitor.Responses.GetControllers("ICU-01");
+
+var hvac = icuControllers.OfType<HVACController>().Single();
+var humidifier = icuControllers.OfType<HumidifierController>().Single();
+var dehumidifier = icuControllers.OfType<DehumidifierController>().Single();
+var fan = icuControllers.OfType<VentilationFanController>().Single();
+
+var nicuHvac = monitor.Responses.GetControllers("NICU-01")
+    .OfType<HVACController>().Single();
+
+// Test 1: Each room has four automatic controllers.
+Check("P20 - Four controllers per room",
+    rooms.All(r => monitor.Responses.GetControllers(r.RoomID).Count == 4));
+
+// Test 2: Normal readings keep controllers off.
+frame = ScriptedSource.NormalFrame(rooms);
+source.Enqueue(frame);
+monitor.Poll();
+
+Check("P20 - Normal readings keep controllers off",
+    icuControllers.All(c => !c.IsOn));
+
+// Test 3: High temperature activates HVAC.
+frame = ScriptedSource.NormalFrame(rooms);
+frame[("ICU-01", "TEMP-01")] = 32.0;
+source.Enqueue(frame);
+monitor.Poll();
+
+Check("P20 - High temperature activates HVAC", hvac.IsOn);
+
+// Test 4: Controllers operate independently in each room.
+Check("P20 - NICU HVAC remains off", !nicuHvac.IsOn);
+
+// Test 5: Automatic command is saved.
+Check("P20 - HVAC activation logged",
+    db.GetCommands(100).Any(c =>
+        c.RoomID == "ICU-01" &&
+        c.DeviceID == "HVAC-01" &&
+        c.CommandType == "TurnOn" &&
+        c.Result == "Success"));
+
+// Test 6: Automatic event is saved.
+Check("P20 - Automatic response event logged",
+    Count(dbPath,
+        "SELECT COUNT(*) FROM Events " +
+        "WHERE EventType = 'AutomaticResponse' " +
+        "AND DeviceID = 'HVAC-01'") > 0);
+
+// Test 7: Repeated readings do not duplicate commands.
+long commandsBefore = Count(dbPath,
+    "SELECT COUNT(*) FROM Commands");
+
+source.Enqueue(frame);
+monitor.Poll();
+
+Check("P20 - No duplicate automatic commands",
+    Count(dbPath, "SELECT COUNT(*) FROM Commands") == commandsBefore);
+
+// Test 8: Missing temperature reading marks sensor Failed.
+frame = ScriptedSource.NormalFrame(rooms);
+frame.Remove(("ICU-01", "TEMP-01"));
+source.Enqueue(frame);
+monitor.Poll();
+
+Check("P20 - Missing temperature reading detected",
+    icuTemp.Status == "Failed");
+
+// Test 9: HVAC retains its state during sensor failure.
+Check("P20 - HVAC remains on during sensor failure",
+    hvac.IsOn);
+
+// Test 10: Repeated failure does not duplicate alerts.
+int alertsBeforeFailure = raised.Count;
+
+source.Enqueue(frame);
+monitor.Poll();
+
+Check("P20 - No duplicate failure alerts",
+    raised.Count == alertsBeforeFailure);
+
+// Test 11: Sensor recovers and HVAC turns off.
+frame = ScriptedSource.NormalFrame(rooms);
+source.Enqueue(frame);
+monitor.Poll();
+
+Check("P20 - Temperature sensor recovers",
+    icuTemp.Status == "Normal");
+
+Check("P20 - HVAC turns off after recovery",
+    !hvac.IsOn);
+
+// Test 13: Low humidity activates humidifier.
+frame = ScriptedSource.NormalFrame(rooms);
+frame[("ICU-01", "HUM-01")] = 30.0;
+source.Enqueue(frame);
+monitor.Poll();
+
+Check("P20 - Low humidity activates humidifier",
+    humidifier.IsOn && !dehumidifier.IsOn);
+
+// Test 14: High humidity activates dehumidifier.
+frame = ScriptedSource.NormalFrame(rooms);
+frame[("ICU-01", "HUM-01")] = 75.0;
+source.Enqueue(frame);
+monitor.Poll();
+
+Check("P20 - High humidity activates dehumidifier",
+    dehumidifier.IsOn && !humidifier.IsOn);
+
+// Test 15: Failed humidity sensor retains controller state.
+frame.Remove(("ICU-01", "HUM-01"));
+source.Enqueue(frame);
+monitor.Poll();
+
+Check("P20 - Humidity failure retains controller state",
+    dehumidifier.IsOn && !humidifier.IsOn);
+
+// Test 16: Normal humidity turns both controllers off.
+frame = ScriptedSource.NormalFrame(rooms);
+source.Enqueue(frame);
+monitor.Poll();
+
+Check("P20 - Normal humidity disables both controllers",
+    !humidifier.IsOn && !dehumidifier.IsOn);
+
+// Test 17: Poor air quality activates ventilation.
+frame = ScriptedSource.NormalFrame(rooms);
+frame[("ICU-01", "AQI-01")] = 160.0;
+source.Enqueue(frame);
+monitor.Poll();
+
+Check("P20 - Poor air quality activates ventilation",
+    fan.IsOn && fan.FanSpeed == 100);
+
+// Test 18: Smoke keeps ventilation active.
+frame = ScriptedSource.NormalFrame(rooms);
+frame[("ICU-01", "SMOKE-01")] = 30.0;
+source.Enqueue(frame);
+monitor.Poll();
+
+Check("P20 - Smoke activates ventilation",
+    fan.IsOn && fan.FanSpeed == 100);
+
+// Test 19: Failed air quality sensor retains fan state.
+frame = ScriptedSource.NormalFrame(rooms);
+frame.Remove(("ICU-01", "AQI-01"));
+source.Enqueue(frame);
+monitor.Poll();
+
+Check("P20 - Ventilation remains on during sensor failure",
+    fan.IsOn && fan.FanSpeed == 100);
+
+// Test 20: Both sensors recover and ventilation stops.
+frame = ScriptedSource.NormalFrame(rooms);
+source.Enqueue(frame);
+monitor.Poll();
+
+Check("P20 - Normal air quality and smoke stop ventilation",
+    !fan.IsOn && fan.FanSpeed == 0);
+
+// Test 21: Invalid numeric readings are detected.
+frame = ScriptedSource.NormalFrame(rooms);
+frame[("ICU-01", "TEMP-01")] = double.NaN;
+source.Enqueue(frame);
+monitor.Poll();
+
+Check("P20 - Invalid numeric reading marks sensor Failed",
+    icuTemp.Status == "Failed");
+
+// Test 22: Invalid readings do not activate equipment.
+Check("P20 - Invalid reading does not activate HVAC",
+    !hvac.IsOn);
+
+    // Verify P18 and P20 share the same controller.
+    Check("P20 - Shared HVAC controller",
+        ReferenceEquals(hvac, icu.HVAC));
+
+    // Verify normal readings preserve manual activation.
+    monitor.Controllers.SetHVAC(icu, true);
+    source.Enqueue(ScriptedSource.NormalFrame(rooms));
+    monitor.Poll();
+
+    Check("P20 - Manual HVAC remains on during normal readings",
+        icu.HVAC.IsOn);
+
+    // Reset equipment before remaining tests.
+    monitor.Controllers.SetHVAC(icu, false);
+
+}
+
     // Trend graph data (FR-06): cleaning, gap bridging and estimated values
     {
         DateTime t0 = new DateTime(2026, 12, 14, 10, 0, 0);
@@ -351,7 +546,7 @@ try
             new ReadingRecord(t0.AddMinutes(30), 21.0, "Normal"),         // app was closed for 30 minutes
             new ReadingRecord(t0.AddMinutes(30).AddSeconds(2), 21.1, "Normal")
         };
-        (double lo, double hi) = TrendSeries.PlausibleRange("°C");
+        (double lo, double hi) = TrendSeries.PlausibleRange("C");
         List<TrendPoint> clean = TrendSeries.Clean(series, lo, hi);
         Check("Trend data sorted by time", clean.Zip(clean.Skip(1)).All(p => p.First.Time < p.Second.Time));
         Check("Trend duplicate timestamp keeps the last value", clean.Count(p => p.Time == t0.AddSeconds(2)) == 1 &&
