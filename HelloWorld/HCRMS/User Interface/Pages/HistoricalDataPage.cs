@@ -32,6 +32,8 @@ namespace HCRMS
         private int appliedSensor;
         private int appliedRange = 1;
 
+        private bool hasOpenedBefore = false;
+
         public HistoricalDataPage(AppState state) : base(state)
         {
             SetMinimumContent(1060, 900);
@@ -121,12 +123,20 @@ namespace HCRMS
             Controls.Add(layout);
         }
 
+
         public override void OnShown()
         {
-            // Opens on the selected room
-            roomSelect.SelectedIndex = State.RoomIndex;
+            // Use the dashboard's selected room only on the first visit.
+            // Keep the Historical Data filters when returning to this page.
+            if (!hasOpenedBefore)
+            {
+                roomSelect.SelectedIndex = State.RoomIndex;
+                hasOpenedBefore = true;
+            }
+
             ApplyFilters();
         }
+
 
         public override void OnDataUpdated() => ShowData();
 
