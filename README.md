@@ -1,76 +1,101 @@
-# HCRMS – Hospital Critical Room Monitoring System
+# HCRMS | Hospital Critical Room Monitoring System
 
-HCRMS is a Windows desktop application designed to monitor environmental conditions in critical hospital rooms. It provides a live dashboard for sensor readings, highlights abnormal conditions, and allows users to manage and acknowledge alarms.
+![C#](https://img.shields.io/badge/C%23-.NET%2010-512BD4)
+![WinForms](https://img.shields.io/badge/UI-WinForms-blue)
+![SQLite](https://img.shields.io/badge/Database-SQLite-003B57)
+![Coverage](https://img.shields.io/badge/Line%20Coverage-80.4%25-brightgreen)
+![Tests](https://img.shields.io/badge/Tests%20and%20Checks-286%20Passed-brightgreen)
 
-## Features
+## Overview
 
-- **Three monitored rooms:** ICU-01, NICU-01 and OR-01 (Operating Room). Users can switch between rooms through the dashboard.
-- **Seven sensor types per room:** Temperature, humidity, oxygen, air quality, room pressure, smoke and power supply.
-- **Live monitoring dashboard:** Displays the latest sensor readings with Normal, Warning, Critical or Failed status.
-- **Alarm management:** Generates alerts when sensor readings cross configured limits and allows users to acknowledge individual or selected alarms.
-- **Alarm history:** Records alarm details, acknowledgement status and acknowledgement timestamps.
-- **Controls and thresholds:** Supports configurable warning and critical limits, along with room controllers such as HVAC, ventilation fans, humidifiers and dehumidifiers.
-- **Historical data logging:** Stores sensor readings, alarms, threshold changes and system events in a local SQLite database.
-- **Sensor reading sources:** Supports built-in simulated readings and timestamped CSV input files.
+HCRMS is a Windows desktop application designed to monitor and manage environmental conditions in critical hospital rooms. It combines real-time monitoring, alarm management, equipment control and historical data into a centralized, interactive platform.
 
-## Technologies Used
+The system monitors 21 simulated sensors across three hospital rooms: ICU, NICU and Operating Room.
 
-- C# and .NET 10
-- Windows Forms
-- SQLite (`Microsoft.Data.Sqlite`)
-- MSTest
+## Key Features
+
+- **Live Dashboard:** Real-time sensor readings with Normal, Warning, Critical and Failed status indicators.
+- **Alarm Management:** Automatic alert detection, alarm acknowledgement and alarm history.
+- **Equipment Controls:** Interactive HVAC, ventilation, humidifier and dehumidifier controls, including automatic responses.
+- **Threshold Settings:** Configurable warning and critical limits with input validation.
+- **Historical Data:** Persistent sensor readings and trend visualization.
+- **Event and Command Logs:** Automatic tracking of system activities, user commands and execution results.
+- **Role-Based Access:** User sign-in and role-specific functionality.
+- **Sensor Simulation:** Built-in simulated readings and CSV input support.
+
+## Technical Implementation
+
+The application follows a modular architecture that separates the user interface, business logic, device models and database operations.
+
+| Technology | Purpose |
+|---|---|
+| C# / .NET 10 | Application development |
+| Windows Forms | Desktop user interface |
+| SQLite | Persistent data storage |
+| MSTest | Automated testing |
+| Coverlet & ReportGenerator | Code coverage analysis |
+| Figma | UI/UX design |
+| Git & GitHub | Version control |
+
+The SQLite database contains seven tables: Rooms, Devices, Thresholds, Readings, Alarms, Events and Commands. It supports parameterized queries, transactions and temporary write queuing to handle database availability issues.
+
+## Testing & Code Coverage
+
+Unit and integration tests cover sensor behaviour, equipment controllers, alarm management, database operations, input validation and user interface workflows.
+
+| Metric | Result |
+|---|---:|
+| MSTest tests passed | 160 |
+| Database checks passed | 126 |
+| Total passed | **286** |
+| Failed | **0** |
+| Line coverage | **80.4%** |
+| Branch coverage | **67.0%** |
 
 ## Project Structure
 
-```text
+```
 HelloWorld/
 ├── HCRMS/
-│   ├── Core/                   # Monitoring, room setup and alarm management
-│   ├── Data/                   # Reading sources and database operations
-│   ├── Models/                 # Rooms, sensors and device controllers
-│   └── User Interface/         # Dashboard and application screens
-├── ControllerTests/            # Controller tests
-├── DatabaseTests/              # Database and monitoring tests
-├── SensorIntegrationTests/     # Sensor integration tests
+│   ├── Core/
+│   ├── Data/
+│   ├── Models/
+│   └── User Interface/
+├── ControllerTests/
+├── DatabaseTests/
+├── SensorIntegrationTests/
 └── HCRMS.sln
 ```
 
 ## Getting Started
 
-### Requirements
+**Requirements:** Windows, Visual Studio and .NET 10 SDK.
 
-- Windows
-- Visual Studio 2022 or later with the **.NET desktop development** workload
-- .NET 10 SDK
-
-### Running the Application
-
-1. Clone or download this repository.
+1. Clone the repository.
 2. Open `HelloWorld/HCRMS.sln` in Visual Studio.
-3. Set **HCRMS** as the startup project.
-4. Build and run the solution.
+3. Set HCRMS as the startup project.
+4. Build and run the application.
 
-The application opens on the monitoring dashboard. If no CSV input files are available, the built-in simulator provides demonstration sensor readings. The SQLite database is created locally when the monitoring system starts.
+The SQLite database is initialized automatically, and the built-in simulator provides sensor readings.
 
-### Optional CSV Input
+### Running Tests
 
-CSV files can be placed in the application's `SimulatedData` folder.
+From the `HelloWorld` directory:
 
-Expected format:
-
-```csv
-timestamp,roomId,sensorId,value
-2026-11-20 08:00:00,ICU-01,TEMP-01,22.5
+```bash
+dotnet test ControllerTests/ControllerTests.csproj
+dotnet run --project DatabaseTests/DatabaseTests.csproj
 ```
 
-Supported room IDs include `ICU-01`, `NICU-01` and `OR-01`.
+## Future Improvements
 
-## Testing
+- Physical sensor and IoT integration.
+- Remote monitoring and centralized data storage.
+- Enhanced authentication and security.
+- Exportable historical reports.
 
-The solution includes separate projects for controller tests, database and monitoring tests, and sensor integration tests.
+## About the Project
 
-Open the solution in Visual Studio and run the available tests through **Test Explorer**. The database test project is a console-based test harness and can be run separately.
+Developed by **Runtime Crew** as part of the CSCN72020 group project at Conestoga College, following iterative Agile development practices.
 
----
-
-Developed as part of the **CSCN72020** group project.
+HCRMS is an academic prototype and is not intended for clinical deployment.
